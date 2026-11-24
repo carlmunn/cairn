@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanAiDescription, cleanAiTitle, parseSuggestion, parseTags, sessionOptions } from '@/lib/ai'
+import { cleanAiDescription, cleanAiTitle, describeError, parseSuggestion, parseTags, sessionOptions } from '@/lib/ai'
 import { fullTitle, pickTitle, shortenTitle, stripSiteSuffix, titleFromUrl } from '@/lib/title'
 
 describe('shortenTitle', () => {
@@ -66,6 +66,11 @@ describe('AI replies', () => {
     })
   })
 
+  it('reads JSON wrapped in a code fence or a sentence', () => {
+    const fenced = 'Here you go:\n```json\n{"title":"T","description":"D","tags":["css"]}\n```'
+    expect(parseSuggestion(fenced)).toEqual({ title: 'T', description: 'D.', tags: ['css'] })
+  })
+
   it('copes with a reply missing the description', () => {
     expect(parseSuggestion('{"title":"T","tags":["css"]}').description).toBe('')
   })
@@ -104,5 +109,28 @@ describe('sessionOptions', () => {
     expect(sessionOptions('de-DE').expectedInputs).toEqual([{ type: 'text', languages: ['en', 'de'] }])
     expect(sessionOptions('en-GB').expectedInputs).toEqual([{ type: 'text', languages: ['en'] }])
     expect(sessionOptions('mi').expectedInputs).toEqual([{ type: 'text', languages: ['en'] }])
+  })
+})
+
+describe('describeError', () => {
+  it('names DOMExceptions instead of [object DOMException]', () => {
+    expect(describeError(new DOMException('signal timed out', 'TimeoutError'))).toBe('TimeoutError: signal timed out')
+    expect(describeError(new DOMException('', 'NotSupportedError'))).toBe('NotSupportedError')
+    expect(describeError(new TypeError('bad'))).toBe('TypeError: bad')
+    expect(describeError('oops')).toBe('oops')
+  })
+})
+
+describe('debug log', () => {
+  it('formats entries with times, levels and readable errors', async () => {
+    const { clearLog, formatLog, logError, logInfo, chromeVersion } = await import('@/lib/log')
+    clearLog()
+    logInfo('Page read:', { title: 'T' })
+    logError('AI failed:', new DOMException('signal timed out', 'TimeoutError'))
+    const text = formatLog({ Cairn: '0.1.0' })
+    expect(text).toContain('Cairn: 0.1.0')
+    expect(text).toMatch(/info  Page read: \{"title":"T"\}/)
+    expect(text).toMatch(/error AI failed: TimeoutError: signal timed out/)
+    expect(chromeVersion('Mozilla/5.0 ... Chrome/149.0.7520.12 Safari/537.36')).toBe('149.0.7520.12')
   })
 })

@@ -1,5 +1,8 @@
 import type { PageData } from '@/lib/page-data'
+import { describeError, logInfo, logWarn } from '@/lib/log'
 import { MAX_TAGS, uniqueTags } from '@/lib/tags'
+
+export { describeError }
 
 // Optional suggestions from Gemini Nano, running on this machine through Chrome's
 // Prompt API: a short title, a one-sentence description and up to 3 tags.
@@ -14,7 +17,9 @@ export interface AiSuggestion {
   tags: string[]
 }
 
-const TIMEOUT_MS = 20_000
+// Slow on CPU-only machines: the first prompt after the model loads can take a while
+//
+const TIMEOUT_MS = 60_000
 const MAX_TITLE_WORDS = 8
 const MAX_DESCRIPTION_WORDS = 25
 const MAX_DESCRIPTION_CHARS = 300
@@ -83,11 +88,11 @@ export async function downloadModel(onProgress: (fraction: number) => void): Pro
 
 export function buildPrompt(page: PageData, title: string, existingTags: string[]): string {
   return [
-    `Existing tags: ${existingTags.slice(0, 80).join(', ') || 'none yet'}`,
+    `Existing tags: ${existingTags.slice(0, 60).join(', ') || 'none yet'}`,
     `Title: ${title}`,
     `Description: ${page.description}`,
     `Headings: ${page.headings.slice(0, 10).join(' | ')}`,
-    `Text: ${page.text.slice(0, 2500)}`,
+    `Text: ${page.text.slice(0, 2000)}`,
   ].join('\n')
 }
 
@@ -115,9 +120,17 @@ export function cleanAiDescription(description: string): string {
   return /[.!?…]$/.test(sentence) ? sentence : `${sentence}.`
 }
 
+// Without responseConstraint the model may wrap the JSON: ```json {…} ``` or add a sentence
+//
+function extractJson(reply: string): string {
+  const start = reply.indexOf('{')
+  const end = reply.lastIndexOf('}')
+  return start !== -1 && end > start ? reply.slice(start, end + 1) : reply
+}
+
 export function parseSuggestion(reply: string): AiSuggestion {
   try {
-    const data = JSON.parse(reply) as { title?: unknown; description?: unknown; tags?: unknown }
+    const data = JSON.parse(extractJson(reply)) as { title?: unknown; description?: unknown; tags?: unknown }
     const tags = Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : []
     return {
       title: typeof data.title === 'string' ? cleanAiTitle(data.title) : '',
@@ -129,26 +142,42 @@ export function parseSuggestion(reply: string): AiSuggestion {
   }
 }
 
+const isTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'name' in error && ['TimeoutError', 'AbortError'].includes(String(error.name))
+
+const JSON_INSTRUCTION = '\nReply with JSON only: {"title": "...", "description": "...", "tags": ["..."]}'
+
+// JSON output (responseConstraint) first. If this Chrome rejects it, ask for JSON in the prompt instead
+//
+async function promptForSuggestion(session: LanguageModelSession, prompt: string, signal: AbortSignal): Promise<string> {
+  try {
+    return await session.prompt(prompt, { signal, responseConstraint: RESPONSE_SCHEMA })
+  } catch (error) {
+    if (isTimeout(error)) throw error
+    logWarn('AI structured output failed, retrying without it:', error)
+    return session.prompt(prompt + JSON_INSTRUCTION, { signal })
+  }
+}
+
 export async function suggestWithAi(page: PageData, title: string, existingTags: string[]): Promise<AiSuggestion> {
   const lm = model()
   if (!lm || (await aiStatus(page.lang)) !== 'available') return { title: '', description: '', tags: [] }
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const signal = AbortSignal.timeout(TIMEOUT_MS)
+  const options = sessionOptions(page.lang)
+  const prompt = buildPrompt(page, title, existingTags)
+  let started = Date.now()
+
+  logInfo('AI session create', options)
+  const session = await lm.create({ ...options, initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }], signal })
+  logInfo(`AI session ready in ${Date.now() - started}ms. Prompt ${prompt.length} chars`)
 
   try {
-    const session = await lm.create({
-      ...sessionOptions(page.lang),
-      initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }],
-      signal: controller.signal,
-    })
-    const reply = await session.prompt(buildPrompt(page, title, existingTags), {
-      signal: controller.signal,
-      responseConstraint: RESPONSE_SCHEMA,
-    })
-    session.destroy()
+    started = Date.now()
+    const reply = await promptForSuggestion(session, prompt, signal)
+    logInfo(`AI replied in ${Date.now() - started}ms:`, reply.slice(0, 300))
     return parseSuggestion(reply)
   } finally {
-    clearTimeout(timer)
+    session.destroy()
   }
 }

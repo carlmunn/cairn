@@ -52,6 +52,17 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
 - Tag format: `#tag`, camelCase for two words (`#aiSkills`), `#[[c#]]` for odd characters
 - Settings (checkboxes, remembered, under the fold): tags first, selection tag, description (as child block), AI
 
+## When something goes wrong
+- The status shows a short reason, e.g. `AI failed: TimeoutError`
+- A "Copy log" link appears next to it. It copies a text log to paste to Claude: Cairn and Chrome versions, settings, page URL, the output, then each step with timings (page read, tags, AI availability, AI prompt and reply) and every warning or error with its name and stack
+- "Copy debug log" under the fold copies the same log any time
+- Uncaught errors and unhandled promise rejections are caught into the log too
+- Also in the popup's console: right-click the popup → Inspect
+
+AI failures handled:
+- Chrome rejects JSON output (`responseConstraint`): retries asking for JSON in the prompt
+- Slow model (CPU only): status says "AI… still working" after 8s, gives up after 60s
+
 ## Lists to edit
 - `src/lib/tags.ts`: `ALIASES` (my tag -> words on a page), `NOT_MATCHED`, `DOMAIN_TAGS`, `WORKFLOW_TAGS`
 - `src/data/roam-tags.json`: regenerate from a fresh Roam export (Markdown):
@@ -76,7 +87,8 @@ Stack: CRXJS 3, Vite 8, TypeScript 7 (strict), Vitest 5 + happy-dom. Node from `
 - `src/lib/page-data.ts`: `getPageData()` runs inside the page via `chrome.scripting.executeScript`. Must stay self-contained (no imports)
 - `src/lib/clean-url.ts`, `title.ts`, `tags.ts`, `roam.ts`: pure functions, tested in `test/`
 - `src/lib/ai.ts`: Prompt API. Types in `src/types/language-model.d.ts`
-- `src/lib/storage.ts`: settings and tag counts in `chrome.storage.local`
+- `src/lib/storage.ts`: settings, tag counts and copy history in `chrome.storage.local`
+- `src/lib/log.ts`: debug log and `describeError()`
 
 ## Not tested yet
 - This version in real Chrome. Unit tested, and the built popup was driven in headless Chrome with the extension APIs and Gemini Nano stubbed (Nov 2026)

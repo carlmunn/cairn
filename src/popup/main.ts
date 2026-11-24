@@ -1,5 +1,6 @@
 import { aiStatus, downloadModel, suggestWithAi } from '@/lib/ai'
 import { cleanUrl } from '@/lib/clean-url'
+import { chromeVersion, describeError, formatLog, logError, logInfo, logWarn, onLog } from '@/lib/log'
 import { getPageData, pageDataFromTab, type PageData } from '@/lib/page-data'
 import { buildRoamString } from '@/lib/roam'
 import {
@@ -27,6 +28,7 @@ import {
 import { MAX_TITLE, fullTitle, shortenTitle } from '@/lib/title'
 
 const CLOSE_DELAY_MS = 350
+const SLOW_AI_MS = 8_000
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id)
@@ -56,6 +58,8 @@ const ui = {
   includeDescription: byId<HTMLInputElement>('includeDescription'),
   aiEnabled: byId<HTMLInputElement>('aiEnabled'),
   download: byId<HTMLButtonElement>('download'),
+  copyLog: byId<HTMLButtonElement>('copyLog'),
+  copyLogProblem: byId<HTMLButtonElement>('copyLogProblem'),
   copy: byId<HTMLButtonElement>('copy'),
 }
 
@@ -249,7 +253,8 @@ async function readPage(tab: chrome.tabs.Tab): Promise<{ page: PageData; scripte
     const [injection] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: getPageData })
     const page = injection?.result as PageData | undefined
     return page ? { page, scripted: true } : { page: pageDataFromTab(tab), scripted: false }
-  } catch {
+  } catch (error) {
+    logWarn("Can't script this page, using the tab title:", error)
     return { page: pageDataFromTab(tab), scripted: false }
   }
 }
@@ -262,7 +267,7 @@ async function copy(): Promise<void> {
     await navigator.clipboard.writeText(text)
   } catch (error) {
     setStatus('Copy failed', 'warn')
-    console.error(error)
+    logError('Copy to clipboard failed:', error)
     return
   }
 
@@ -314,6 +319,7 @@ async function runAi(): Promise<void> {
   if (!state || !ui.aiEnabled.checked) return
 
   const status = await aiStatus(state.page.lang)
+  logInfo(`AI availability: ${status}`)
   ui.download.hidden = status !== 'downloadable'
 
   if (status === 'unsupported' || status === 'unavailable') return setStatus('AI not available here')
@@ -321,18 +327,22 @@ async function runAi(): Promise<void> {
   if (status === 'downloading') return setStatus('AI model downloading…')
 
   setStatus('AI…')
+  const slow = setTimeout(() => setStatus('AI… still working'), SLOW_AI_MS)
   try {
     const suggestion = await suggestWithAi(state.page, state.fullTitle, mostUsed(state.known))
     if (!ui.aiEnabled.checked) return setStatus('')
 
+    logInfo('AI suggestion:', suggestion)
     applyAiTitle(suggestion.title)
     applyAiDescription(suggestion.description)
     applyAiTags(suggestion.tags)
     render()
     setStatus('AI ✓', 'ok')
   } catch (error) {
-    setStatus('AI failed', 'warn')
-    console.error(error)
+    setStatus(`AI failed: ${describeError(error).split(':')[0]}`, 'warn')
+    logError('AI failed:', error)
+  } finally {
+    clearTimeout(slow)
   }
 }
 
@@ -344,7 +354,7 @@ async function onDownloadClick(): Promise<void> {
     await runAi()
   } catch (error) {
     setStatus('Model download failed', 'warn')
-    console.error(error)
+    logError('Model download failed:', error)
   } finally {
     ui.download.disabled = false
   }
@@ -382,6 +392,48 @@ function onKeyDown(event: KeyboardEvent): void {
 
   event.preventDefault()
   void copy()
+}
+
+// --- Debug log ---------------------------------------------------------------
+//
+
+function logContext(): Record<string, string> {
+  const manifest = typeof chrome.runtime?.getManifest === 'function' ? chrome.runtime.getManifest() : undefined
+  return {
+    Cairn: manifest?.version ?? 'unknown',
+    Chrome: chromeVersion(navigator.userAgent),
+    Platform: navigator.platform,
+    'Prompt API': typeof LanguageModel === 'undefined' ? 'not present' : 'present',
+    Settings: JSON.stringify({
+      tagsFirst: ui.tagsFirst.checked,
+      selectionTag: ui.selectionTag.checked,
+      includeDescription: ui.includeDescription.checked,
+      ai: ui.aiEnabled.checked,
+    }),
+    Page: state ? `${state.url} (lang "${state.page.lang}")` : 'not read',
+    Status: ui.status.textContent ?? '',
+    Output: roamString().replace(/\n/g, ' ⏎ '),
+  }
+}
+
+async function copyLog(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(formatLog(logContext()))
+    setStatus('Log copied ✓', 'ok')
+  } catch (error) {
+    setStatus('Copying the log failed', 'warn')
+    console.error(error)
+  }
+}
+
+// Uncaught errors anywhere in the popup end up in the log, with a "Copy log" link
+//
+function catchEverything(): void {
+  window.addEventListener('error', (event) => logError('Uncaught error:', event.error ?? event.message))
+  window.addEventListener('unhandledrejection', (event) => logError('Unhandled promise rejection:', event.reason))
+  onLog((level) => {
+    if (level !== 'info') ui.copyLogProblem.hidden = false
+  })
 }
 
 function bindEvents(): void {
@@ -431,12 +483,24 @@ function bindEvents(): void {
   })
   ui.download.addEventListener('click', () => void onDownloadClick())
   ui.copy.addEventListener('click', () => void copy())
+  ui.copyLog.addEventListener('click', () => void copyLog())
+  ui.copyLogProblem.addEventListener('click', () => void copyLog())
   document.addEventListener('keydown', onKeyDown)
 }
 
 async function init(): Promise<void> {
+  catchEverything()
   bindEvents()
 
+  try {
+    await start()
+  } catch (error) {
+    setStatus('Something went wrong', 'warn')
+    logError('Popup failed to start:', error)
+  }
+}
+
+async function start(): Promise<void> {
   const tab = await activeTab()
   if (!tab) return setStatus('No active tab', 'warn')
 
@@ -447,6 +511,18 @@ async function init(): Promise<void> {
   const ruleTags = autoTags(candidates)
   const tags = fromSelection && settings.selectionTag ? withSelectionTag(ruleTags, fromSelection) : ruleTags
   const full = fullTitle(page.title, page.documentTitle, page.siteName, cleaned.url)
+
+  logInfo('Page read:', {
+    scripted,
+    title: page.title.slice(0, 120),
+    description: page.description.length,
+    headings: page.headings.length,
+    codeLangs: page.codeLangs,
+    text: page.text.length,
+    selection: page.selection.slice(0, 60),
+  })
+  logInfo('URL cleaned:', { removed: cleaned.removed })
+  logInfo('Tags:', { auto: tags, candidates: candidates.slice(0, 8), fromSelection })
 
   state = {
     page,

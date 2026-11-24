@@ -54,9 +54,17 @@ h1 {
 }
 
 .status {
+  overflow: hidden;
+  min-width: 0;
   margin-left: auto;
   color: var(--muted);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+header button {
+  flex-shrink: 0;
 }
 
 .status.ok {
@@ -248,4 +256,13 @@ summary {
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
+}
+
+button.small {
+  font-size: 12px;
+}
+
+#copyLog {
+  margin-left: auto;
+  color: var(--muted);
 }
