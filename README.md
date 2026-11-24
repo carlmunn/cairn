@@ -17,7 +17,7 @@ Pasting that into Roam gives a block with the description nested under it (check
   - `dist/`, not `src/` (kept forgetting this with `crxjs-bookmark`)
   - After changes: `pnpm build`, then the reload icon on the extension in `chrome://extensions`. Or `pnpm dev` for hot reload
 - `Alt+Shift+R` (or the toolbar icon) opens the popup. Change the shortcut at `chrome://extensions/shortcuts`
-- Title, tags and description are editable before copying. Click a chip to add or remove a tag
+- The popup shows the text to copy and the tags. Title, description and settings are folded under "Edit title, description and settings". Click a chip to add or remove a tag
 
 Keys in the popup:
 - `Enter` copies and closes
@@ -44,12 +44,13 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
 - Selection as tag (toggle, on by default): select 1 to 3 words on the page before opening Cairn and they become the first tag, in my format (`Web Design` → `#webDesign`, `Ukraine's` → `#ukraine`, `C#` → `#[[c#]]`). More than 3 words is ignored
 - Workflow chips: `#interesting`, `#investigate`, `#notRead`. Never picked automatically
 - AI (optional): Gemini Nano through Chrome's Prompt API, JSON output in English. German, Spanish, French and Japanese pages are declared as input languages
-  - Suggests a short title and up to 3 tags. Gets my 80 most used tags so it reuses them
+  - Suggests a short title, a one-sentence description and up to 3 tags. Gets my 80 most used tags so it reuses them
+  - AI description is used unless I've edited the description; the page's own is one click away ("Page:")
   - AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
   - AI title replaces a title that had to be cut, unless I've edited it
   - "Download AI model" link shows if the model isn't on the machine yet
 - Tag format: `#tag`, camelCase for two words (`#aiSkills`), `#[[c#]]` for odd characters
-- Settings (checkboxes, remembered): tags first, selection as tag, description as child block, AI
+- Settings (checkboxes, remembered, under the fold): tags first, selection tag, description (as child block), AI
 
 ## Lists to edit
 - `src/lib/tags.ts`: `ALIASES` (my tag -> words on a page), `NOT_MATCHED`, `DOMAIN_TAGS`, `WORKFLOW_TAGS`

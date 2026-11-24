@@ -45,7 +45,9 @@ const ui = {
   suggestions: byId<HTMLDivElement>('suggestions'),
   workflow: byId<HTMLDivElement>('workflow'),
   description: byId<HTMLTextAreaElement>('description'),
-  url: byId<HTMLSpanElement>('url'),
+  descriptionHint: byId<HTMLDivElement>('descriptionHint'),
+  descriptionHintLabel: byId<HTMLSpanElement>('descriptionHintLabel'),
+  descriptionHintButton: byId<HTMLButtonElement>('descriptionHintButton'),
   removed: byId<HTMLElement>('removed'),
   seen: byId<HTMLElement>('seen'),
   preview: byId<HTMLPreElement>('preview'),
@@ -67,6 +69,7 @@ interface State {
   aiTags: string[]
   completions: string[]
   titleEdited: boolean
+  descriptionEdited: boolean
   tagsEdited: boolean
 }
 
@@ -183,11 +186,42 @@ function render(): void {
   renderChips()
 }
 
-function showTitleHint(label: string, title: string): void {
-  ui.titleHintLabel.textContent = label
-  ui.titleHintButton.textContent = title
-  ui.titleHintButton.title = `Use: ${title}`
-  ui.titleHint.hidden = false
+// "Full: …" / "AI: …" under a field: click to swap it with what's in the field
+//
+interface Hint {
+  box: HTMLDivElement
+  label: HTMLSpanElement
+  button: HTMLButtonElement
+  field: HTMLInputElement | HTMLTextAreaElement
+}
+
+const titleHint: Hint = { box: ui.titleHint, label: ui.titleHintLabel, button: ui.titleHintButton, field: ui.title }
+const descriptionHint: Hint = {
+  box: ui.descriptionHint,
+  label: ui.descriptionHintLabel,
+  button: ui.descriptionHintButton,
+  field: ui.description,
+}
+
+function showHint(hint: Hint, label: string, text: string): void {
+  hint.label.textContent = label
+  hint.button.textContent = text
+  hint.button.title = `Use: ${text}`
+  hint.box.hidden = false
+}
+
+function swapHint(hint: Hint): void {
+  const other = hint.button.textContent ?? ''
+  showHint(hint, 'Or:', hint.field.value)
+  hint.field.value = other
+  render()
+}
+
+function bindHint(hint: Hint): void {
+  // Clicking it shouldn't take focus, so Enter still copies afterwards
+  //
+  hint.button.addEventListener('mousedown', (event) => event.preventDefault())
+  hint.button.addEventListener('click', () => swapHint(hint))
 }
 
 async function showSeen(url: string): Promise<void> {
@@ -250,8 +284,21 @@ function applyAiTitle(aiTitle: string): void {
   if (wasCut && !state.titleEdited) {
     ui.title.value = aiTitle
   } else {
-    showTitleHint('AI:', aiTitle)
+    showHint(titleHint, 'AI:', aiTitle)
   }
+}
+
+// The AI description is used unless I've edited the description. The page's own
+// stays one click away under "Edit title, description and settings"
+//
+function applyAiDescription(aiDescription: string): void {
+  if (!state || !aiDescription || aiDescription === ui.description.value) return
+
+  if (state.descriptionEdited) return showHint(descriptionHint, 'AI:', aiDescription)
+
+  const pageDescription = ui.description.value.trim()
+  ui.description.value = aiDescription
+  if (pageDescription) showHint(descriptionHint, 'Page:', pageDescription)
 }
 
 // AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
@@ -279,6 +326,7 @@ async function runAi(): Promise<void> {
     if (!ui.aiEnabled.checked) return setStatus('')
 
     applyAiTitle(suggestion.title)
+    applyAiDescription(suggestion.description)
     applyAiTags(suggestion.tags)
     render()
     setStatus('AI ✓', 'ok')
@@ -341,16 +389,12 @@ function bindEvents(): void {
     if (state) state.titleEdited = true
     render()
   })
-  // Clicking it shouldn't take focus, so Enter still copies afterwards
-  //
-  ui.titleHintButton.addEventListener('mousedown', (event) => event.preventDefault())
-  ui.titleHintButton.addEventListener('click', () => {
-    const other = ui.titleHintButton.textContent ?? ''
-    showTitleHint('Or:', ui.title.value)
-    ui.title.value = other
+  bindHint(titleHint)
+  bindHint(descriptionHint)
+  ui.description.addEventListener('input', () => {
+    if (state) state.descriptionEdited = true
     render()
   })
-  ui.description.addEventListener('input', render)
   ui.tags.addEventListener('input', () => {
     if (state) state.tagsEdited = true
     updateCompletions()
@@ -414,14 +458,14 @@ async function init(): Promise<void> {
     aiTags: [],
     completions: [],
     titleEdited: false,
+    descriptionEdited: false,
     tagsEdited: false,
   }
 
   ui.title.value = shortenTitle(full)
-  if (full !== ui.title.value) showTitleHint('Full:', full)
+  if (full !== ui.title.value) showHint(titleHint, 'Full:', full)
   ui.description.value = page.description
   setTags(tags)
-  ui.url.textContent = cleaned.url
   ui.removed.textContent = cleaned.removed.length ? `Removed: ${cleaned.removed.join(', ')}` : ''
   ui.tagsFirst.checked = settings.tagsFirst
   ui.selectionTag.checked = settings.selectionTag

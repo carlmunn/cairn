@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanAiTitle, parseSuggestion, parseTags, sessionOptions } from '@/lib/ai'
+import { cleanAiDescription, cleanAiTitle, parseSuggestion, parseTags, sessionOptions } from '@/lib/ai'
 import { fullTitle, pickTitle, shortenTitle, stripSiteSuffix, titleFromUrl } from '@/lib/title'
 
 describe('shortenTitle', () => {
@@ -55,14 +55,23 @@ describe('titles', () => {
 
 describe('AI replies', () => {
   it('reads the JSON reply', () => {
-    expect(parseSuggestion('{"title":"Ukraine firms warned of Russian sabotage","tags":["Ukraine","security","russia","uk"]}')).toEqual({
+    expect(
+      parseSuggestion(
+        '{"title":"Ukraine firms warned of Russian sabotage","description":"UK firms helping Ukraine are warned about arson and threats","tags":["Ukraine","security","russia","uk"]}',
+      ),
+    ).toEqual({
       title: 'Ukraine firms warned of Russian sabotage',
+      description: 'UK firms helping Ukraine are warned about arson and threats.',
       tags: ['ukraine', 'security', 'russia'],
     })
   })
 
+  it('copes with a reply missing the description', () => {
+    expect(parseSuggestion('{"title":"T","tags":["css"]}').description).toBe('')
+  })
+
   it('falls back to a plain tag list', () => {
-    expect(parseSuggestion('css, web design')).toEqual({ title: '', tags: ['css', 'webDesign'] })
+    expect(parseSuggestion('css, web design')).toEqual({ title: '', description: '', tags: ['css', 'webDesign'] })
   })
 
   it('handles the usual tag list shapes', () => {
@@ -70,6 +79,15 @@ describe('AI replies', () => {
     expect(parseTags('- css\n- grid')).toEqual(['css', 'grid'])
     expect(parseTags('Tags: rust, wasm')).toEqual(['rust', 'wasm'])
     expect(parseTags('here are some tags that fit, css')).toEqual(['css'])
+  })
+
+  it('tidies the AI description', () => {
+    expect(cleanAiDescription('  "A guide to   CSS grid"  ')).toBe('A guide to CSS grid.')
+    expect(cleanAiDescription('Already ends well!')).toBe('Already ends well!')
+    expect(cleanAiDescription('')).toBe('')
+    const long = cleanAiDescription('word '.repeat(100))
+    expect(long.length).toBeLessThanOrEqual(301)
+    expect(long.endsWith('…')).toBe(true)
   })
 
   it('tidies the AI title', () => {

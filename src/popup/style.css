@@ -102,18 +102,21 @@ textarea:focus {
   outline-offset: -1px;
 }
 
-.url {
+.notes {
   display: grid;
   gap: 2px;
   color: var(--muted);
   font-size: 12px;
-  word-break: break-all;
+}
+
+.notes:not(:has(small:not(:empty))) {
+  display: none;
 }
 
 pre {
   margin: 0;
   padding: 6px 8px;
-  max-height: 84px;
+  max-height: 110px;
   overflow: auto;
   border: 1px dashed var(--line);
   border-radius: 6px;
@@ -230,4 +233,19 @@ textarea:disabled {
 
 .completions .chip:first-child {
   border-color: var(--accent);
+}
+
+details {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+details > :not(summary) {
+  margin-top: 8px;
+}
+
+summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
 }

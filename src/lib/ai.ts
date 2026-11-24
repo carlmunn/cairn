@@ -2,18 +2,22 @@ import type { PageData } from '@/lib/page-data'
 import { MAX_TAGS, uniqueTags } from '@/lib/tags'
 
 // Optional suggestions from Gemini Nano, running on this machine through Chrome's
-// Prompt API: a short title and up to 3 tags. Nothing happens if the model isn't there.
+// Prompt API: a short title, a one-sentence description and up to 3 tags.
+// Nothing happens if the model isn't there.
 //
 
 export type AiStatus = LanguageModelAvailability | 'unsupported'
 
 export interface AiSuggestion {
   title: string
+  description: string
   tags: string[]
 }
 
 const TIMEOUT_MS = 20_000
 const MAX_TITLE_WORDS = 8
+const MAX_DESCRIPTION_WORDS = 25
+const MAX_DESCRIPTION_CHARS = 300
 
 const SUPPORTED_LANGUAGES: LanguageModelLanguage[] = ['en', 'de', 'es', 'fr', 'ja']
 
@@ -32,7 +36,9 @@ export function sessionOptions(pageLang = ''): LanguageModelSessionOptions {
 
 const SYSTEM_PROMPT = [
   'You file web pages in a personal notes app.',
-  `Give a short title of at most ${MAX_TITLE_WORDS} words that keeps the key names, and 1 to ${MAX_TAGS} tags.`,
+  `Give a short title of at most ${MAX_TITLE_WORDS} words that keeps the key names,`,
+  `a plain one-sentence description of at most ${MAX_DESCRIPTION_WORDS} words saying what the page is about (no marketing language),`,
+  `and 1 to ${MAX_TAGS} tags.`,
   'Tags are broad topics for sorting notes: one lowercase word each, camelCase if two words are needed.',
   'Prefer tags from the existing list. If the page is mainly about a country, place or organisation, include it as a tag, e.g. ukraine.',
 ].join(' ')
@@ -41,9 +47,10 @@ const RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
     title: { type: 'string' },
+    description: { type: 'string' },
     tags: { type: 'array', items: { type: 'string' } },
   },
-  required: ['title', 'tags'],
+  required: ['title', 'description', 'tags'],
 }
 
 function model(): LanguageModelStatic | undefined {
@@ -100,22 +107,31 @@ export function cleanAiTitle(title: string): string {
   return words.slice(0, MAX_TITLE_WORDS + 2).join(' ')
 }
 
+export function cleanAiDescription(description: string): string {
+  const clean = description.replace(/\s+/g, ' ').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim()
+  if (!clean) return ''
+
+  const sentence = clean.length > MAX_DESCRIPTION_CHARS ? `${clean.slice(0, MAX_DESCRIPTION_CHARS).replace(/\s+\S*$/, '')}…` : clean
+  return /[.!?…]$/.test(sentence) ? sentence : `${sentence}.`
+}
+
 export function parseSuggestion(reply: string): AiSuggestion {
   try {
-    const data = JSON.parse(reply) as { title?: unknown; tags?: unknown }
+    const data = JSON.parse(reply) as { title?: unknown; description?: unknown; tags?: unknown }
     const tags = Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : []
     return {
       title: typeof data.title === 'string' ? cleanAiTitle(data.title) : '',
+      description: typeof data.description === 'string' ? cleanAiDescription(data.description) : '',
       tags: parseTags(tags.join(',')),
     }
   } catch {
-    return { title: '', tags: parseTags(reply) }
+    return { title: '', description: '', tags: parseTags(reply) }
   }
 }
 
 export async function suggestWithAi(page: PageData, title: string, existingTags: string[]): Promise<AiSuggestion> {
   const lm = model()
-  if (!lm || (await aiStatus(page.lang)) !== 'available') return { title: '', tags: [] }
+  if (!lm || (await aiStatus(page.lang)) !== 'available') return { title: '', description: '', tags: [] }
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
