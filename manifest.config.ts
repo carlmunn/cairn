@@ -20,6 +20,12 @@ export default defineManifest({
       32: 'icons/icon-32.png',
     },
   },
+  // Runs the AI so it carries on when the popup closes
+  //
+  background: {
+    service_worker: 'src/background.ts',
+    type: 'module',
+  },
   // activeTab + scripting: read the page you're on, only when you open the popup
   // storage: settings and tag counts
   //

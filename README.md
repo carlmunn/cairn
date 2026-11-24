@@ -49,6 +49,10 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
   - AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
   - AI title replaces a title that had to be cut, unless I've edited it
   - "Download AI model" link shows if the model isn't on the machine yet
+  - Runs in the background service worker, so it keeps going if the popup closes (switching tabs, clicking away). Status says "AI… (safe to close)"
+  - Icon badge for the tab: `…` working, `✓` ready, `!` failed. Reopen the popup and the result is there, no second model call
+  - Badge clears when I copy; result and badge clear when the tab goes to a new page
+  - Falls back to running in the popup if the background can't reach the Prompt API (then closing the popup stops it)
 - Tag format: `#tag`, camelCase for two words (`#aiSkills`), `#[[c#]]` for odd characters
 - Settings (checkboxes, remembered, under the fold): tags first, selection tag, description (as child block), AI
 
@@ -87,8 +91,13 @@ Stack: CRXJS 3, Vite 8, TypeScript 7 (strict), Vitest 5 + happy-dom. Node from `
 - `src/lib/page-data.ts`: `getPageData()` runs inside the page via `chrome.scripting.executeScript`. Must stay self-contained (no imports)
 - `src/lib/clean-url.ts`, `title.ts`, `tags.ts`, `roam.ts`: pure functions, tested in `test/`
 - `src/lib/ai.ts`: Prompt API. Types in `src/types/language-model.d.ts`
+- `src/background.ts` + `src/lib/ai-jobs.ts`: background AI jobs, one per tab in `chrome.storage.session`, icon badge
 - `src/lib/storage.ts`: settings, tag counts and copy history in `chrome.storage.local`
 - `src/lib/log.ts`: debug log and `describeError()`
+
+## Testing
+- `pnpm test`: unit tests (Vitest)
+- Nov 2026: the built extension was also loaded into headless Chromium (Playwright) with a fake Gemini Nano in the service worker, to check the background flow and badge
 
 ## Not tested yet
 - This version in real Chrome. Unit tested, and the built popup was driven in headless Chrome with the extension APIs and Gemini Nano stubbed (Nov 2026)

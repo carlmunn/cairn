@@ -1,4 +1,5 @@
-import { aiStatus, downloadModel, suggestWithAi } from '@/lib/ai'
+import { aiStatus, downloadModel, suggestWithAi, type AiStatus, type AiSuggestion } from '@/lib/ai'
+import { getJob, jobKey, setBadge, type AiJob, type AiJobRequest } from '@/lib/ai-jobs'
 import { cleanUrl } from '@/lib/clean-url'
 import { chromeVersion, describeError, formatLog, logError, logInfo, logWarn, onLog } from '@/lib/log'
 import { getPageData, pageDataFromTab, type PageData } from '@/lib/page-data'
@@ -64,6 +65,7 @@ const ui = {
 }
 
 interface State {
+  tabId: number | undefined
   page: PageData
   url: string
   known: KnownTags
@@ -271,7 +273,11 @@ async function copy(): Promise<void> {
     return
   }
 
-  await Promise.all([recordTags(currentTags()), recordCopy(state.url)])
+  await Promise.all([
+    recordTags(currentTags()),
+    recordCopy(state.url),
+    state.tabId === undefined ? Promise.resolve() : setBadge(state.tabId, 'clear'),
+  ])
   setStatus('Copied ✓', 'ok')
   setTimeout(() => window.close(), CLOSE_DELAY_MS)
 }
@@ -279,14 +285,15 @@ async function copy(): Promise<void> {
 // --- AI ------------------------------------------------------------------------
 //
 
-// A title the AI shortened replaces one I had to cut, unless I've edited it.
+// A title the AI shortened replaces one I had to cut (or a page with no title), unless I've edited it.
 // The other one stays one click away
 //
 function applyAiTitle(aiTitle: string): void {
   if (!state || !aiTitle || tagKey(aiTitle) === tagKey(ui.title.value)) return
 
   const wasCut = state.fullTitle.length > MAX_TITLE
-  if (wasCut && !state.titleEdited) {
+  const hadNoTitle = !state.page.title && !state.page.documentTitle
+  if ((wasCut || hadNoTitle) && !state.titleEdited) {
     ui.title.value = aiTitle
   } else {
     showHint(titleHint, 'AI:', aiTitle)
@@ -315,35 +322,103 @@ function applyAiTags(aiTags: string[]): void {
   if (!state.tagsEdited && currentTags().length === 0) setTags(aiTags)
 }
 
+function applySuggestion(suggestion: AiSuggestion, where: string): void {
+  logInfo(`AI suggestion (${where}):`, suggestion)
+  applyAiTitle(suggestion.title)
+  applyAiDescription(suggestion.description)
+  applyAiTags(suggestion.tags)
+  render()
+  setStatus('AI ✓', 'ok')
+}
+
+function showAiError(reason: string): void {
+  setStatus(`AI failed: ${reason.split(':')[0]}`, 'warn')
+  logError('AI failed:', reason)
+}
+
+// Resolves when the background finishes the job for this tab (it writes to storage.session)
+//
+function waitForJob(tabId: number, url: string): Promise<AiJob> {
+  return new Promise((resolve) => {
+    const listener = (changes: Record<string, chrome.storage.StorageChange>): void => {
+      const job = changes[jobKey(tabId)]?.newValue as AiJob | undefined
+      if (!job || job.url !== url || job.status === 'running') return
+
+      chrome.storage.session.onChanged.removeListener(listener)
+      resolve(job)
+    }
+    chrome.storage.session.onChanged.addListener(listener)
+  })
+}
+
+async function backgroundStatus(lang: string): Promise<AiStatus> {
+  try {
+    return ((await chrome.runtime.sendMessage({ type: 'cairn:ai-status', lang })) as AiStatus | undefined) ?? 'unsupported'
+  } catch (error) {
+    logWarn('Background not reachable:', error)
+    return 'unsupported'
+  }
+}
+
+function finishJob(job: AiJob): void {
+  if (!ui.aiEnabled.checked) return setStatus('')
+  if (job.status === 'done' && job.suggestion) return applySuggestion(job.suggestion, 'background')
+  showAiError(job.error ?? 'Unknown error')
+}
+
+// Background first: it keeps going if the popup closes, and the icon badge says when
+// it's ready. Falls back to running here if the background can't reach the Prompt API
+//
 async function runAi(): Promise<void> {
   if (!state || !ui.aiEnabled.checked) return
+  const { tabId, url } = state
 
-  const status = await aiStatus(state.page.lang)
-  logInfo(`AI availability: ${status}`)
-  ui.download.hidden = status !== 'downloadable'
-
-  if (status === 'unsupported' || status === 'unavailable') return setStatus('AI not available here')
-  if (status === 'downloadable') return setStatus('AI model not downloaded')
-  if (status === 'downloading') return setStatus('AI model downloading…')
-
-  setStatus('AI…')
   const slow = setTimeout(() => setStatus('AI… still working'), SLOW_AI_MS)
   try {
-    const suggestion = await suggestWithAi(state.page, state.fullTitle, mostUsed(state.known))
-    if (!ui.aiEnabled.checked) return setStatus('')
+    const earlier = tabId === undefined ? undefined : await getJob(tabId)
+    if (tabId !== undefined && earlier && earlier.url === url && earlier.status !== 'error') {
+      logInfo(`AI job from earlier: ${earlier.status}`)
+      setStatus(earlier.status === 'running' ? 'AI… (running in background)' : 'AI…')
+      return finishJob(earlier.status === 'running' ? await waitForJob(tabId, url) : earlier)
+    }
 
-    logInfo('AI suggestion:', suggestion)
-    applyAiTitle(suggestion.title)
-    applyAiDescription(suggestion.description)
-    applyAiTags(suggestion.tags)
-    render()
-    setStatus('AI ✓', 'ok')
+    const [inBackground, inPopup] = await Promise.all([backgroundStatus(state.page.lang), aiStatus(state.page.lang)])
+    logInfo(`AI availability: background ${inBackground}, popup ${inPopup}`)
+    ui.download.hidden = inPopup !== 'downloadable'
+
+    if (tabId !== undefined && inBackground === 'available') return await runInBackground(tabId)
+    if (inPopup === 'available') return await runInPopup()
+    if (inPopup === 'downloadable') return setStatus('AI model not downloaded')
+    if (inPopup === 'downloading') return setStatus('AI model downloading…')
+    setStatus('AI not available here')
   } catch (error) {
-    setStatus(`AI failed: ${describeError(error).split(':')[0]}`, 'warn')
-    logError('AI failed:', error)
+    showAiError(describeError(error))
   } finally {
     clearTimeout(slow)
   }
+}
+
+async function runInBackground(tabId: number): Promise<void> {
+  if (!state) return
+
+  setStatus('AI… (safe to close)')
+  const request: AiJobRequest = {
+    type: 'cairn:ai',
+    tabId,
+    url: state.url,
+    page: state.page,
+    title: state.fullTitle,
+    knownTags: mostUsed(state.known),
+  }
+  finishJob((await chrome.runtime.sendMessage(request)) as AiJob)
+}
+
+async function runInPopup(): Promise<void> {
+  if (!state) return
+
+  setStatus('AI…')
+  logWarn('Running AI in the popup: it stops if the popup closes')
+  applySuggestion(await suggestWithAi(state.page, state.fullTitle, mostUsed(state.known)), 'popup')
 }
 
 async function onDownloadClick(): Promise<void> {
@@ -525,6 +600,7 @@ async function start(): Promise<void> {
   logInfo('Tags:', { auto: tags, candidates: candidates.slice(0, 8), fromSelection })
 
   state = {
+    tabId: tab.id,
     page,
     url: cleaned.url,
     known,
