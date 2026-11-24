@@ -1,0 +1,22 @@
+{
+  "name": "cairn",
+  "version": "0.1.0",
+  "description": "Chrome extension: copy the current page as a Roam Research block with a clean link and tags",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "3.0.0",
+    "@types/chrome": "0.3.8",
+    "happy-dom": "^21.0.4",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

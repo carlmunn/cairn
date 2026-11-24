@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Cairn</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../../icons/icon-32.png" alt="" width="18" height="18" />
+        <h1>Cairn</h1>
+        <span id="status" class="status" role="status"></span>
+      </header>
+
+      <label class="field">
+        <span>Title</span>
+        <input id="title" type="text" autocomplete="off" />
+      </label>
+
+      <label class="field">
+        <span>Tags <small>comma separated</small></span>
+        <input id="tags" type="text" autocomplete="off" spellcheck="false" />
+      </label>
+
+      <label class="field">
+        <span>Description</span>
+        <textarea id="description" rows="2"></textarea>
+      </label>
+
+      <div class="url">
+        <span id="url"></span>
+        <small id="removed"></small>
+      </div>
+
+      <pre id="preview" aria-label="Text that will be copied"></pre>
+
+      <div class="options">
+        <label><input id="includeDescription" type="checkbox" /> Description as child block</label>
+        <label><input id="aiEnabled" type="checkbox" /> AI tags</label>
+        <button id="download" type="button" class="link" hidden>Download AI model</button>
+      </div>
+
+      <button id="copy" type="button" class="primary">Copy for Roam <kbd>Enter</kbd></button>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
