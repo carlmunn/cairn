@@ -44,6 +44,25 @@ describe('cleanUrl', () => {
     expect(cleanUrl('https://example.com/?UTM_Source=x&a=1').url).toBe('https://example.com/?a=1')
   })
 
+  it('removes the BBC analytics parameters', () => {
+    expect(
+      cleanUrl('https://www.bbc.co.uk/news/articles/x?at_medium=RSS&at_campaign=rss&at_link_origin=a&at_custom1=b').url,
+    ).toBe('https://www.bbc.co.uk/news/articles/x')
+  })
+
+  it('leaves the encoding of the parameters it keeps alone', () => {
+    expect(cleanUrl('https://example.com/s?q=a%20b&utm_source=x&list=1,2&name=caf%C3%A9&plus=a+b').url).toBe(
+      'https://example.com/s?q=a%20b&list=1,2&name=caf%C3%A9&plus=a+b',
+    )
+  })
+
+  it('removes repeated tracking params and reports each name once', () => {
+    expect(cleanUrl('https://example.com/?utm_source=a&id=1&utm_source=b')).toEqual({
+      url: 'https://example.com/?id=1',
+      removed: ['utm_source'],
+    })
+  })
+
   it('ignores non-web URLs and garbage', () => {
     expect(cleanUrl('chrome://extensions/').url).toBe('chrome://extensions/')
     expect(cleanUrl('not a url').url).toBe('not a url')

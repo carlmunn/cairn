@@ -47,7 +47,51 @@ function lastSeparator(title: string): { start: number; end: number } | undefine
   return { start: last.index, end: last.index + last[0].length }
 }
 
+// My Roam link text is short (median 7 characters), so cap titles
+//
+export const MAX_TITLE = 50
+const MIN_PART = 15
+
+// Small words that shouldn't be left dangling at the end after a cut
+//
+const DANGLING = /\s+(?:to|of|the|a|an|and|or|but|for|in|on|with|at|by|from|as|is|are|was|how|why|what|vs\.?|[-–—:,;|])$/i
+
+// Prefers a natural break ("Main title: subtitle" -> "Main title"), otherwise cuts at a word
+//
+export function shortenTitle(title: string, max = MAX_TITLE): string {
+  const clean = title.replace(/\s+/g, ' ').trim()
+  if (clean.length <= max) return clean
+
+  const breaks = [...clean.matchAll(/:\s|\s[-–—|]\s|[?!]\s/g)]
+    .map((match) => (match.index ?? 0) + (/^[?!]/.test(match[0]) ? 1 : 0))
+    .filter((end) => end >= MIN_PART && end <= max)
+  const lastBreak = breaks[breaks.length - 1]
+  if (lastBreak !== undefined) return clean.slice(0, lastBreak).trim()
+
+  let cut = clean.slice(0, max + 1)
+  cut = cut.slice(0, Math.max(cut.lastIndexOf(' '), MIN_PART)).trim()
+  while (DANGLING.test(cut)) cut = cut.replace(DANGLING, '').trim()
+  return cut
+}
+
+// Pages with no title at all: "example.com/docs/setup" reads better than the full URL
+//
+export function titleFromUrl(url: string): string {
+  try {
+    const { hostname, pathname } = new URL(url)
+    return `${hostname.replace(/^www\./, '')}${pathname}`.replace(/\/$/, '')
+  } catch {
+    return url
+  }
+}
+
+// The whole title, site name removed. Shown as "Full:" when the title gets cut
+//
+export function fullTitle(title: string, documentTitle: string, siteName: string, url: string): string {
+  const chosen = (title || documentTitle).replace(/\s+/g, ' ').trim()
+  return chosen ? stripSiteSuffix(chosen, siteName, url) : titleFromUrl(url)
+}
+
 export function pickTitle(title: string, documentTitle: string, siteName: string, url: string): string {
-  const chosen = (title || documentTitle || url).replace(/\s+/g, ' ').trim()
-  return stripSiteSuffix(chosen, siteName, url)
+  return shortenTitle(fullTitle(title, documentTitle, siteName, url))
 }

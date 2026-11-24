@@ -15,12 +15,12 @@ const TRACKING_PARAMS = new Set([
   //
   'mc_cid', 'mc_eid', 'mkt_tok', '_hsenc', '_hsmi', 'hsctatracking', '_kx',
   'ck_subscriber_id', 'wickedid', 'sc_cid', 'vgo_ee', '__s',
-  // Analytics
+  // Analytics. at_* is Piano / AT Internet, on most BBC links (at_medium=RSS)
   //
-  '_ga', '_gl', 'spm', 'scm', 'cmpid', 'ocid', 'cvid',
+  '_ga', '_gl', 'spm', 'scm', 'cmpid', 'ocid', 'cvid', 'at_medium', 'at_campaign', 'at_format', 'at_bbc_team',
 ])
 
-const TRACKING_PREFIXES = ['utm_', 'oly_', 'vero_', 'pk_', 'mtm_', 'hsa_', '__hs']
+const TRACKING_PREFIXES = ['utm_', 'oly_', 'vero_', 'pk_', 'mtm_', 'hsa_', '__hs', 'at_custom', 'at_link', 'at_ptr']
 
 // Parameters that are only tracking on specific sites
 //
@@ -66,6 +66,34 @@ function cleanPath(pathname: string, host: string): string {
   return pathname.replace(/\/ref=[^/]*$/, '')
 }
 
+// Filters the raw query string so the parameters I keep stay exactly as they were.
+// (URLSearchParams.delete re-encodes everything: "a%20b" -> "a+b", "1,2" -> "1%2C2")
+//
+function cleanQuery(search: string, host: string): { search: string; removed: string[] } {
+  const removed: string[] = []
+  const kept = search
+    .replace(/^\?/, '')
+    .split('&')
+    .filter((pair) => {
+      if (!pair) return false
+
+      const name = decodeName(pair.split('=')[0] ?? '')
+      if (!isTrackingParam(name, host)) return true
+      if (!removed.includes(name)) removed.push(name)
+      return false
+    })
+
+  return { search: kept.length ? `?${kept.join('&')}` : '', removed }
+}
+
+function decodeName(raw: string): string {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, ' '))
+  } catch {
+    return raw
+  }
+}
+
 export function cleanUrl(input: string): CleanUrlResult {
   let url: URL
   try {
@@ -77,19 +105,17 @@ export function cleanUrl(input: string): CleanUrlResult {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { url: input, removed: [] }
 
   const host = url.hostname.toLowerCase()
-  const removed = [...new Set([...url.searchParams.keys()].filter((name) => isTrackingParam(name, host)))]
+  const query = cleanQuery(url.search, host)
   const hash = cleanHash(url.hash)
   const pathname = cleanPath(url.pathname, host)
-
-  if (removed.length === 0 && hash === url.hash && pathname === url.pathname) return { url: input, removed }
+  const removed = [...query.removed]
 
   if (hash !== url.hash) removed.push('#:~:text')
   if (pathname !== url.pathname) removed.push('/ref=')
+  if (removed.length === 0) return { url: input, removed }
 
-  removed.forEach((name) => url.searchParams.delete(name))
+  url.search = query.search
   url.hash = hash
   url.pathname = pathname
-  if ([...url.searchParams.keys()].length === 0) url.search = ''
-
   return { url: url.toString(), removed }
 }

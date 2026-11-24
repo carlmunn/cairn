@@ -1,12 +1,31 @@
-import { aiStatus, downloadModel, suggestAiTags } from '@/lib/ai-tags'
+import { aiStatus, downloadModel, suggestWithAi } from '@/lib/ai'
 import { cleanUrl } from '@/lib/clean-url'
 import { getPageData, pageDataFromTab, type PageData } from '@/lib/page-data'
 import { buildRoamString } from '@/lib/roam'
-import { knownTags, loadSettings, recordTags, saveSettings } from '@/lib/storage'
-import { MAX_TAGS, ruleTags, uniqueTags } from '@/lib/tags'
-import { pickTitle } from '@/lib/title'
+import {
+  knownTags,
+  lastCopied,
+  loadSettings,
+  mostUsed,
+  recordCopy,
+  recordTags,
+  saveSettings,
+} from '@/lib/storage'
+import {
+  MAX_SUGGESTIONS,
+  MAX_TAGS,
+  WORKFLOW_TAGS,
+  autoTags,
+  completeTag,
+  normalizeTag,
+  selectionTag,
+  tagCandidates,
+  tagKey,
+  uniqueTags,
+  type KnownTags,
+} from '@/lib/tags'
+import { MAX_TITLE, fullTitle, shortenTitle } from '@/lib/title'
 
-const MAX_TAGS_WITH_AI = MAX_TAGS + 3
 const CLOSE_DELAY_MS = 350
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -18,11 +37,20 @@ function byId<T extends HTMLElement>(id: string): T {
 const ui = {
   status: byId<HTMLSpanElement>('status'),
   title: byId<HTMLInputElement>('title'),
+  titleHint: byId<HTMLDivElement>('titleHint'),
+  titleHintLabel: byId<HTMLSpanElement>('titleHintLabel'),
+  titleHintButton: byId<HTMLButtonElement>('titleHintButton'),
   tags: byId<HTMLInputElement>('tags'),
+  completions: byId<HTMLDivElement>('completions'),
+  suggestions: byId<HTMLDivElement>('suggestions'),
+  workflow: byId<HTMLDivElement>('workflow'),
   description: byId<HTMLTextAreaElement>('description'),
   url: byId<HTMLSpanElement>('url'),
   removed: byId<HTMLElement>('removed'),
+  seen: byId<HTMLElement>('seen'),
   preview: byId<HTMLPreElement>('preview'),
+  tagsFirst: byId<HTMLInputElement>('tagsFirst'),
+  selectionTag: byId<HTMLInputElement>('selectionTag'),
   includeDescription: byId<HTMLInputElement>('includeDescription'),
   aiEnabled: byId<HTMLInputElement>('aiEnabled'),
   download: byId<HTMLButtonElement>('download'),
@@ -32,6 +60,13 @@ const ui = {
 interface State {
   page: PageData
   url: string
+  known: KnownTags
+  fullTitle: string
+  ruleSuggestions: string[]
+  selectedTag: string | undefined
+  aiTags: string[]
+  completions: string[]
+  titleEdited: boolean
   tagsEdited: boolean
 }
 
@@ -46,18 +81,125 @@ function currentTags(): string[] {
   return uniqueTags(ui.tags.value.split(','))
 }
 
+function setTags(tags: string[]): void {
+  ui.tags.value = uniqueTags(tags).join(', ')
+}
+
+function hasTag(tag: string): boolean {
+  return currentTags().some((existing) => tagKey(existing) === tagKey(tag))
+}
+
+// The selected word goes first: I picked it on purpose. The weakest rule tag makes room
+//
+function withSelectionTag(tags: string[], tag: string): string[] {
+  return uniqueTags([tag, ...tags]).slice(0, MAX_TAGS)
+}
+
 function roamString(): string {
   if (!state) return ''
 
   return buildRoamString(
     { title: ui.title.value, url: state.url, description: ui.description.value, tags: currentTags() },
-    { includeDescription: ui.includeDescription.checked },
+    { includeDescription: ui.includeDescription.checked, tagsFirst: ui.tagsFirst.checked },
+  )
+}
+
+function toggleTag(tag: string): void {
+  const current = currentTags()
+  setTags(hasTag(tag) ? current.filter((existing) => tagKey(existing) !== tagKey(tag)) : [...current, tag])
+  render()
+}
+
+// --- Autocomplete in the tags field ---------------------------------------
+//
+
+// What's being typed: the text after the last comma
+//
+function typedTag(): string {
+  const parts = ui.tags.value.split(',')
+  return (parts[parts.length - 1] ?? '').trim()
+}
+
+function updateCompletions(): void {
+  if (!state) return
+
+  const done = ui.tags.value.split(',').slice(0, -1)
+  state.completions = document.activeElement === ui.tags ? completeTag(typedTag(), state.known, done) : []
+}
+
+function acceptCompletion(tag: string): void {
+  const done = ui.tags.value.split(',').slice(0, -1).map((part) => part.trim()).filter(Boolean)
+  ui.tags.value = `${[...done, normalizeTag(tag)].join(', ')}, `
+  if (state) state.tagsEdited = true
+  ui.tags.focus()
+  updateCompletions()
+  render()
+}
+
+// --- Rendering ---------------------------------------------------------------
+//
+
+function chip(tag: string, options: { pressed?: boolean; ai?: boolean; shortcut?: string; onClick: () => void }): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = options.ai ? 'chip ai' : 'chip'
+  button.textContent = `#${normalizeTag(tag)}`
+  if (options.pressed !== undefined) button.setAttribute('aria-pressed', String(options.pressed))
+  if (options.shortcut) button.title = options.shortcut
+  // Keep focus in the tags field when clicking a completion
+  //
+  button.addEventListener('mousedown', (event) => event.preventDefault())
+  button.addEventListener('click', options.onClick)
+  return button
+}
+
+// Suggestions: tag from the selection, AI tags, then the rule candidates that didn't make the top 3
+//
+function renderChips(): void {
+  if (!state) return
+
+  const aiKeys = new Set(state.aiTags.map(tagKey))
+  const fromSelection = state.selectedTag && ui.selectionTag.checked ? [state.selectedTag] : []
+  const suggestions = uniqueTags([...fromSelection, ...state.aiTags, ...state.ruleSuggestions]).slice(0, MAX_SUGGESTIONS)
+
+  ui.completions.replaceChildren(
+    ...state.completions.map((tag) => chip(tag, { onClick: () => acceptCompletion(tag) })),
+  )
+  ui.suggestions.replaceChildren(
+    ...suggestions.map((tag) =>
+      chip(tag, { pressed: hasTag(tag), ai: aiKeys.has(tagKey(tag)), onClick: () => toggleTag(tag) }),
+    ),
+  )
+  ui.workflow.replaceChildren(
+    ...WORKFLOW_TAGS.map((tag, i) =>
+      chip(tag, { pressed: hasTag(tag), shortcut: `Alt+${i + 1}`, onClick: () => toggleTag(tag) }),
+    ),
   )
 }
 
 function render(): void {
+  ui.description.disabled = !ui.includeDescription.checked
   ui.preview.textContent = roamString()
+  renderChips()
 }
+
+function showTitleHint(label: string, title: string): void {
+  ui.titleHintLabel.textContent = label
+  ui.titleHintButton.textContent = title
+  ui.titleHintButton.title = `Use: ${title}`
+  ui.titleHint.hidden = false
+}
+
+async function showSeen(url: string): Promise<void> {
+  const when = await lastCopied(url)
+  if (!when) return
+
+  const date = when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  ui.seen.textContent = `Already copied on ${date}`
+}
+
+// --- Page --------------------------------------------------------------------
+//
 
 async function activeTab(): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -80,7 +222,7 @@ async function readPage(tab: chrome.tabs.Tab): Promise<{ page: PageData; scripte
 
 async function copy(): Promise<void> {
   const text = roamString()
-  if (!text) return
+  if (!text || !state) return
 
   try {
     await navigator.clipboard.writeText(text)
@@ -90,42 +232,58 @@ async function copy(): Promise<void> {
     return
   }
 
-  await recordTags(currentTags())
+  await Promise.all([recordTags(currentTags()), recordCopy(state.url)])
   setStatus('Copied ✓', 'ok')
   setTimeout(() => window.close(), CLOSE_DELAY_MS)
 }
 
-// Only the AI tags that are new, and only as many as there's room for
+// --- AI ------------------------------------------------------------------------
 //
-function newAiTags(aiTags: string[]): string[] {
-  const current = currentTags()
-  const room = Math.max(0, MAX_TAGS_WITH_AI - current.length)
-  return uniqueTags(aiTags)
-    .filter((tag) => !current.includes(tag))
-    .slice(0, room)
+
+// A title the AI shortened replaces one I had to cut, unless I've edited it.
+// The other one stays one click away
+//
+function applyAiTitle(aiTitle: string): void {
+  if (!state || !aiTitle || tagKey(aiTitle) === tagKey(ui.title.value)) return
+
+  const wasCut = state.fullTitle.length > MAX_TITLE
+  if (wasCut && !state.titleEdited) {
+    ui.title.value = aiTitle
+  } else {
+    showTitleHint('AI:', aiTitle)
+  }
 }
 
-async function addAiTags(): Promise<void> {
+// AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
+//
+function applyAiTags(aiTags: string[]): void {
+  if (!state) return
+
+  state.aiTags = aiTags
+  if (!state.tagsEdited && currentTags().length === 0) setTags(aiTags)
+}
+
+async function runAi(): Promise<void> {
   if (!state || !ui.aiEnabled.checked) return
 
-  const status = await aiStatus()
+  const status = await aiStatus(state.page.lang)
   ui.download.hidden = status !== 'downloadable'
 
-  if (status === 'unsupported' || status === 'unavailable') return setStatus('AI tags not available here')
+  if (status === 'unsupported' || status === 'unavailable') return setStatus('AI not available here')
   if (status === 'downloadable') return setStatus('AI model not downloaded')
   if (status === 'downloading') return setStatus('AI model downloading…')
 
-  setStatus('AI tags…')
+  setStatus('AI…')
   try {
-    const aiTags = await suggestAiTags(state.page, ui.title.value, await knownTags())
-    if (state.tagsEdited) return setStatus('AI tags skipped (you edited tags)')
+    const suggestion = await suggestWithAi(state.page, state.fullTitle, mostUsed(state.known))
+    if (!ui.aiEnabled.checked) return setStatus('')
 
-    const added = newAiTags(aiTags)
-    ui.tags.value = [...currentTags(), ...added].join(', ')
+    applyAiTitle(suggestion.title)
+    applyAiTags(suggestion.tags)
     render()
-    setStatus(added.length ? `AI added ${added.length}` : 'AI: nothing new', 'ok')
+    setStatus('AI ✓', 'ok')
   } catch (error) {
-    setStatus('AI tags failed', 'warn')
+    setStatus('AI failed', 'warn')
     console.error(error)
   }
 }
@@ -135,7 +293,7 @@ async function onDownloadClick(): Promise<void> {
   try {
     await downloadModel((fraction) => setStatus(`Downloading model ${Math.round(fraction * 100)}%`))
     ui.download.hidden = true
-    await addAiTags()
+    await runAi()
   } catch (error) {
     setStatus('Model download failed', 'warn')
     console.error(error)
@@ -144,11 +302,32 @@ async function onDownloadClick(): Promise<void> {
   }
 }
 
-// Enter copies (Shift+Enter still makes a new line in the description)
+// --- Keyboard -------------------------------------------------------------------
 //
+// Enter copies (Shift+Enter: new line in the description, Cmd/Ctrl+Enter copies from there)
+// Tab in the tags field takes the first matching tag
+// Alt+1/2/3 toggle the workflow tags
+// Esc closes
+//
+
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') return window.close()
+
+  const workflowIndex = event.altKey ? /^Digit([1-9])$/.exec(event.code)?.[1] : undefined
+  const workflowTag = workflowIndex ? WORKFLOW_TAGS[Number(workflowIndex) - 1] : undefined
+  if (workflowTag) {
+    event.preventDefault()
+    return toggleTag(workflowTag)
+  }
+
+  const firstCompletion = state?.completions[0]
+  if (event.key === 'Tab' && !event.shiftKey && event.target === ui.tags && firstCompletion) {
+    event.preventDefault()
+    return acceptCompletion(firstCompletion)
+  }
+
   if (event.key !== 'Enter' || event.shiftKey) return
+  if (event.target instanceof HTMLButtonElement && event.target !== ui.copy) return
 
   const inTextarea = event.target instanceof HTMLTextAreaElement
   if (inTextarea && !(event.metaKey || event.ctrlKey)) return
@@ -158,10 +337,44 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 function bindEvents(): void {
-  ui.title.addEventListener('input', render)
+  ui.title.addEventListener('input', () => {
+    if (state) state.titleEdited = true
+    render()
+  })
+  // Clicking it shouldn't take focus, so Enter still copies afterwards
+  //
+  ui.titleHintButton.addEventListener('mousedown', (event) => event.preventDefault())
+  ui.titleHintButton.addEventListener('click', () => {
+    const other = ui.titleHintButton.textContent ?? ''
+    showTitleHint('Or:', ui.title.value)
+    ui.title.value = other
+    render()
+  })
   ui.description.addEventListener('input', render)
   ui.tags.addEventListener('input', () => {
     if (state) state.tagsEdited = true
+    updateCompletions()
+    render()
+  })
+  ui.tags.addEventListener('focus', () => {
+    updateCompletions()
+    render()
+  })
+  ui.tags.addEventListener('blur', () => {
+    updateCompletions()
+    render()
+  })
+  ui.tagsFirst.addEventListener('change', () => {
+    void saveSettings({ tagsFirst: ui.tagsFirst.checked })
+    render()
+  })
+  ui.selectionTag.addEventListener('change', () => {
+    void saveSettings({ selectionTag: ui.selectionTag.checked })
+    const tag = state?.selectedTag
+    if (!tag) return render()
+
+    const others = currentTags().filter((existing) => tagKey(existing) !== tagKey(tag))
+    setTags(ui.selectionTag.checked ? withSelectionTag(others, tag) : others)
     render()
   })
   ui.includeDescription.addEventListener('change', () => {
@@ -170,7 +383,7 @@ function bindEvents(): void {
   })
   ui.aiEnabled.addEventListener('change', () => {
     void saveSettings({ aiEnabled: ui.aiEnabled.checked })
-    if (ui.aiEnabled.checked) void addAiTags()
+    if (ui.aiEnabled.checked) void runAi()
   })
   ui.download.addEventListener('click', () => void onDownloadClick())
   ui.copy.addEventListener('click', () => void copy())
@@ -183,16 +396,35 @@ async function init(): Promise<void> {
   const tab = await activeTab()
   if (!tab) return setStatus('No active tab', 'warn')
 
-  const [{ page, scripted }, settings] = await Promise.all([readPage(tab), loadSettings()])
+  const [{ page, scripted }, settings, known] = await Promise.all([readPage(tab), loadSettings(), knownTags()])
   const cleaned = cleanUrl(page.url || tab.url || '')
+  const candidates = tagCandidates(page, cleaned.url, known)
+  const fromSelection = selectionTag(page.selection, known)
+  const ruleTags = autoTags(candidates)
+  const tags = fromSelection && settings.selectionTag ? withSelectionTag(ruleTags, fromSelection) : ruleTags
+  const full = fullTitle(page.title, page.documentTitle, page.siteName, cleaned.url)
 
-  state = { page, url: cleaned.url, tagsEdited: false }
+  state = {
+    page,
+    url: cleaned.url,
+    known,
+    fullTitle: full,
+    ruleSuggestions: candidates.map((candidate) => candidate.tag),
+    selectedTag: fromSelection,
+    aiTags: [],
+    completions: [],
+    titleEdited: false,
+    tagsEdited: false,
+  }
 
-  ui.title.value = pickTitle(page.title, page.documentTitle, page.siteName, cleaned.url)
+  ui.title.value = shortenTitle(full)
+  if (full !== ui.title.value) showTitleHint('Full:', full)
   ui.description.value = page.description
-  ui.tags.value = ruleTags(page, cleaned.url).join(', ')
+  setTags(tags)
   ui.url.textContent = cleaned.url
   ui.removed.textContent = cleaned.removed.length ? `Removed: ${cleaned.removed.join(', ')}` : ''
+  ui.tagsFirst.checked = settings.tagsFirst
+  ui.selectionTag.checked = settings.selectionTag
   ui.includeDescription.checked = settings.includeDescription
   ui.aiEnabled.checked = settings.aiEnabled
 
@@ -200,7 +432,7 @@ async function init(): Promise<void> {
   ui.copy.focus()
   if (!scripted) setStatus("Can't read this page, using tab title", 'warn')
 
-  await addAiTags()
+  await Promise.all([showSeen(cleaned.url), runAi()])
 }
 
 void init()

@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { buildRoamString, escapeLinkText, escapeLinkUrl, shortenDescription, toRoamTag } from '@/lib/roam'
+import { buildRoamString, escapeLinkText, escapeLinkUrl, escapeRoamText, shortenDescription, toRoamTag } from '@/lib/roam'
 
 describe('toRoamTag', () => {
   it('uses #tag for single words and #[[tag]] for anything else', () => {
     expect(toRoamTag('css')).toBe('#css')
     expect(toRoamTag('self-hosted')).toBe('#self-hosted')
-    expect(toRoamTag('web design')).toBe('#[[web design]]')
+    expect(toRoamTag('web design')).toBe('#webDesign')
     expect(toRoamTag('c#')).toBe('#[[c#]]')
   })
 
   it('normalises input that already looks like a tag', () => {
     expect(toRoamTag('#CSS')).toBe('#css')
-    expect(toRoamTag('[[Web Design]]')).toBe('#[[web design]]')
+    expect(toRoamTag('[[Web Design]]')).toBe('#webDesign')
+    expect(toRoamTag('aiSkills')).toBe('#aiSkills')
     expect(toRoamTag('  ')).toBe('')
   })
 })
@@ -25,6 +26,22 @@ describe('escaping', () => {
     expect(escapeLinkUrl('https://en.wikipedia.org/wiki/Rust_(language)')).toBe(
       'https://en.wikipedia.org/wiki/Rust_%28language%29',
     )
+  })
+})
+
+describe('escapeRoamText', () => {
+  it('stops page text becoming Roam links, refs or embeds', () => {
+    expect(escapeRoamText('see [[Page]] and ((ref)) and {{embed}}')).toBe('see [ [Page] ] and ( (ref) ) and { {embed} }')
+    expect(escapeRoamText('plain (text) [here]')).toBe('plain (text) [here]')
+  })
+
+  it('applies to the description', () => {
+    expect(
+      buildRoamString(
+        { title: 'T', url: 'https://e.com', description: 'Uses {{macros}}', tags: [] },
+        { includeDescription: true, tagsFirst: true },
+      ),
+    ).toContain('Uses { {macros} }')
   })
 })
 
@@ -47,23 +64,29 @@ describe('buildRoamString', () => {
   }
 
   it('builds a single block without the description', () => {
-    expect(buildRoamString(entry, { includeDescription: false })).toBe(
-      '[CSS Grid tricks](https://example.com/grid) #bookmark #css #[[web design]]',
+    expect(buildRoamString(entry, { includeDescription: false, tagsFirst: false })).toBe(
+      '[CSS Grid tricks](https://example.com/grid) #bookmark #css #webDesign',
     )
   })
 
   it('puts the description in a child block', () => {
-    expect(buildRoamString(entry, { includeDescription: true })).toBe(
-      '- [CSS Grid tricks](https://example.com/grid) #bookmark #css #[[web design]]\n    - Ten layouts in one line of CSS.',
+    expect(buildRoamString(entry, { includeDescription: true, tagsFirst: false })).toBe(
+      '- [CSS Grid tricks](https://example.com/grid) #bookmark #css #webDesign\n    - Ten layouts in one line of CSS.',
     )
   })
 
   it('stays a single block when there is no description', () => {
-    expect(buildRoamString({ ...entry, description: '' }, { includeDescription: true })).not.toContain('\n')
+    expect(buildRoamString({ ...entry, description: '' }, { includeDescription: true, tagsFirst: false })).not.toContain('\n')
+  })
+
+  it('puts tags first, like most of my Roam entries', () => {
+    expect(buildRoamString(entry, { includeDescription: false, tagsFirst: true })).toBe(
+      '#bookmark #css #webDesign [CSS Grid tricks](https://example.com/grid)',
+    )
   })
 
   it('falls back to the URL when the title is empty', () => {
-    expect(buildRoamString({ ...entry, title: '', tags: [] }, { includeDescription: false })).toBe(
+    expect(buildRoamString({ ...entry, title: '', tags: [] }, { includeDescription: false, tagsFirst: false })).toBe(
       '[https://example.com/grid](https://example.com/grid)',
     )
   })

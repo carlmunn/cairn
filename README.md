@@ -1,33 +1,63 @@
 # Cairn
 
-Chrome extension (prototype). Copies the page you're on as a Roam Research block: clean link, title, description and tags.
+Chrome extension (prototype). Copies the page you're on as a Roam Research block: short title, clean link and the tags I'd use.
 
 First step of the bookmark app. Plan and ideas: Obsidian `Tech/App - Browser ext for better bookmarking.md`
 
 ```
-- [Understanding RAID](https://example.com/raid) #bookmark #performance #linux
-    - How performance scales from one disk to eight.
+- #security #ukraine #russia [Businesses supporting Ukraine told to 'act now'](https://www.bbc.co.uk/news/articles/ckpdw4d0z2dwo)
+    - An alert issued on Tuesday warns of an increased risk of sabotage attacks such as arson and threats to staff.
 ```
 
+Pasting that into Roam gives a block with the description nested under it (checked Nov 2026).
+
 ## Use
+- Build first, `dist/` isn't in git: `pnpm install && pnpm build`
 - Load `dist/` as an unpacked extension: `chrome://extensions` → Developer mode → Load unpacked → pick `dist/`
   - `dist/`, not `src/` (kept forgetting this with `crxjs-bookmark`)
+  - After changes: `pnpm build`, then the reload icon on the extension in `chrome://extensions`. Or `pnpm dev` for hot reload
 - `Alt+Shift+R` (or the toolbar icon) opens the popup. Change the shortcut at `chrome://extensions/shortcuts`
-- `Enter` copies and closes. `Esc` closes. `Shift+Enter` for a new line in the description, `Cmd+Enter` copies from there
-- Title, tags and description are editable before copying
+- Title, tags and description are editable before copying. Click a chip to add or remove a tag
+
+Keys in the popup:
+- `Enter` copies and closes
+- `Tab` in the tags field takes the first matching tag
+- `Alt+1` / `Alt+2` / `Alt+3` toggle `#interesting` / `#investigate` / `#notRead`
+- `Shift+Enter` new line in the description, `Cmd+Enter` copies from there
+- `Esc` closes
 
 ## What it does
-- Title: `og:title`, then `twitter:title`, then `<title>`. Trailing site names stripped (`| Ars Technica`, `- YouTube`)
-- Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars
-- URL: tracking removed (`utm_*`, `fbclid`, `gclid`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=`, `#:~:text=` fragments). Popup shows what was removed
-- Tags, rule based (instant): `#bookmark`, domain (`github.com` = `github`), code block languages, tech words in title/description/headings/text, short meta keywords. Max 6
-  - Lists to edit: `src/lib/tags.ts` (`DEFAULT_TAGS`, `DOMAIN_TAGS`, `VOCABULARY`)
-- Tags, AI (optional): Gemini Nano through Chrome's Prompt API, added a second or so later. Gets my most used tags in the prompt so it reuses them
-  - Skipped if I've already edited the tags field
+Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 tags per entry, link text short (median 7 chars)
+
+- Title: `og:title`, then `twitter:title`, then `<title>`, then host + path (`example.com/docs/setup`). Site names stripped (`| Ars Technica`, `- YouTube`). Cut to 50 chars at a colon or a word, no dangling "to"/"of". Full title one click away
+- Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars. `[[`, `((` and `{{` are broken up so they don't become Roam links or embeds
+- URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
+- "Already copied on …" shows if I've copied the same link before (last 2000 links)
+- Tags (rules, instant): up to 3, using my tag names (`js` not `javascript`, `mac` not `macos`, `dotnet` for C#)
+  - `#youtube` for YouTube links, `#github`, `#wiki`
+  - Places and organisations: `#ukraine`, `#russia`, `#uk`, `#nz`, `#apple`...
+  - Any tag I've used at least twice, from `src/data/roam-tags.json` plus tags used in Cairn. So after adding `#kubernetes` twice, it gets picked up on pages. Twice so typos don't spread
+- Autocomplete: typing in the tags field shows my tags that start with it, most used first. `Tab` takes the first
+  - Code block languages
+  - No `#bookmark`. Vague tags (`web`, `software`, `article`) are never picked automatically
+  - Weaker matches and meta keywords show as chips under the tags field
+- Selection as tag (toggle, on by default): select 1 to 3 words on the page before opening Cairn and they become the first tag, in my format (`Web Design` → `#webDesign`, `Ukraine's` → `#ukraine`, `C#` → `#[[c#]]`). More than 3 words is ignored
+- Workflow chips: `#interesting`, `#investigate`, `#notRead`. Never picked automatically
+- AI (optional): Gemini Nano through Chrome's Prompt API, JSON output in English. German, Spanish, French and Japanese pages are declared as input languages
+  - Suggests a short title and up to 3 tags. Gets my 80 most used tags so it reuses them
+  - AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
+  - AI title replaces a title that had to be cut, unless I've edited it
   - "Download AI model" link shows if the model isn't on the machine yet
-  - Toggle off with the "AI tags" checkbox
-- Tags used on copy are counted in `chrome.storage.local`, most used go to the AI prompt
-- Roam tags: one word = `#tag`, otherwise `#[[tag]]`
+- Tag format: `#tag`, camelCase for two words (`#aiSkills`), `#[[c#]]` for odd characters
+- Settings (checkboxes, remembered): tags first, selection as tag, description as child block, AI
+
+## Lists to edit
+- `src/lib/tags.ts`: `ALIASES` (my tag -> words on a page), `NOT_MATCHED`, `DOMAIN_TAGS`, `WORKFLOW_TAGS`
+- `src/data/roam-tags.json`: regenerate from a fresh Roam export (Markdown):
+
+```bash
+node scripts/import-roam-tags.mjs ~/Downloads/Roam-Export-folder
+```
 
 ## Dev
 ```bash
@@ -44,11 +74,11 @@ Stack: CRXJS 3, Vite 8, TypeScript 7 (strict), Vitest 5 + happy-dom. Node from `
 - `src/popup/`: popup UI
 - `src/lib/page-data.ts`: `getPageData()` runs inside the page via `chrome.scripting.executeScript`. Must stay self-contained (no imports)
 - `src/lib/clean-url.ts`, `title.ts`, `tags.ts`, `roam.ts`: pure functions, tested in `test/`
-- `src/lib/ai-tags.ts`: Prompt API. Types in `src/types/language-model.d.ts`
+- `src/lib/ai.ts`: Prompt API. Types in `src/types/language-model.d.ts`
+- `src/lib/storage.ts`: settings and tag counts in `chrome.storage.local`
 
 ## Not tested yet
-- Pasting the description-as-child-block format into Roam. If it doesn't nest, untick "Description as child block"
-- The popup in real Chrome (built and unit tested only, Nov 2026)
+- This version in real Chrome. Unit tested, and the built popup was driven in headless Chrome with the extension APIs and Gemini Nano stubbed (Nov 2026)
 - The model download button
 
 ## Ideas

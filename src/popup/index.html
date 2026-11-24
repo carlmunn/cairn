@@ -13,31 +13,41 @@
         <span id="status" class="status" role="status"></span>
       </header>
 
-      <label class="field">
-        <span>Title</span>
+      <div class="field">
+        <label for="title">Title</label>
         <input id="title" type="text" autocomplete="off" />
-      </label>
+        <div id="titleHint" class="hint" hidden>
+          <span id="titleHintLabel"></span>
+          <button id="titleHintButton" type="button" class="link"></button>
+        </div>
+      </div>
 
-      <label class="field">
-        <span>Tags <small>comma separated</small></span>
+      <div class="field">
+        <label for="tags">Tags <small>comma separated</small></label>
         <input id="tags" type="text" autocomplete="off" spellcheck="false" />
-      </label>
+        <div id="completions" class="chips completions" aria-label="My tags matching what I typed (Tab picks the first)"></div>
+        <div id="suggestions" class="chips" aria-label="Suggested tags"></div>
+        <div id="workflow" class="chips" aria-label="Workflow tags"></div>
+      </div>
 
-      <label class="field">
-        <span>Description</span>
+      <div class="field">
+        <label for="description">Description</label>
         <textarea id="description" rows="2"></textarea>
-      </label>
+      </div>
 
       <div class="url">
         <span id="url"></span>
         <small id="removed"></small>
+        <small id="seen" class="seen"></small>
       </div>
 
       <pre id="preview" aria-label="Text that will be copied"></pre>
 
       <div class="options">
+        <label><input id="tagsFirst" type="checkbox" /> Tags first</label>
+        <label title="Selected text on the page (1 to 3 words) becomes a tag"><input id="selectionTag" type="checkbox" /> Selection as tag</label>
         <label><input id="includeDescription" type="checkbox" /> Description as child block</label>
-        <label><input id="aiEnabled" type="checkbox" /> AI tags</label>
+        <label><input id="aiEnabled" type="checkbox" /> AI</label>
         <button id="download" type="button" class="link" hidden>Download AI model</button>
       </div>
 

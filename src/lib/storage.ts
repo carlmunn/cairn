@@ -1,17 +1,22 @@
+import roamTags from '@/data/roam-tags.json'
+import type { KnownTags } from '@/lib/tags'
+
 // Settings and tag usage, kept in chrome.storage.local
 //
 
 export interface Settings {
   aiEnabled: boolean
   includeDescription: boolean
+  tagsFirst: boolean
+  selectionTag: boolean
 }
 
 const DEFAULT_SETTINGS: Settings = {
   aiEnabled: true,
   includeDescription: true,
+  tagsFirst: true,
+  selectionTag: true,
 }
-
-type TagCounts = Record<string, number>
 
 export async function loadSettings(): Promise<Settings> {
   const { settings } = await chrome.storage.local.get('settings')
@@ -23,16 +28,26 @@ export async function saveSettings(changes: Partial<Settings>): Promise<void> {
   await chrome.storage.local.set({ settings: { ...current, ...changes } })
 }
 
-async function loadTagCounts(): Promise<TagCounts> {
+async function loadTagCounts(): Promise<KnownTags> {
   const { tagCounts } = await chrome.storage.local.get('tagCounts')
-  return (tagCounts as TagCounts | undefined) ?? {}
+  return (tagCounts as KnownTags | undefined) ?? {}
 }
 
-// Most used first. Fed to the AI prompt so it reuses my tags
+// Tags from my Roam export (src/data/roam-tags.json) plus tags used in Cairn.
+// Tags I add here (e.g. #ukraine) get picked up on later pages
 //
-export async function knownTags(): Promise<string[]> {
-  const counts = await loadTagCounts()
-  return Object.entries(counts)
+export async function knownTags(): Promise<KnownTags> {
+  const merged: KnownTags = { ...(roamTags as KnownTags) }
+  const used = await loadTagCounts()
+  for (const [tag, count] of Object.entries(used)) {
+    const existing = Object.keys(merged).find((name) => name.toLowerCase() === tag.toLowerCase()) ?? tag
+    merged[existing] = (merged[existing] ?? 0) + count
+  }
+  return merged
+}
+
+export function mostUsed(known: KnownTags): string[] {
+  return Object.entries(known)
     .sort((a, b) => b[1] - a[1])
     .map(([tag]) => tag)
 }
@@ -43,4 +58,33 @@ export async function recordTags(tags: string[]): Promise<void> {
     counts[tag] = (counts[tag] ?? 0) + 1
   })
   await chrome.storage.local.set({ tagCounts: counts })
+}
+
+// Links I've copied before, so Cairn can say "copied on 20 Nov" and I don't add it twice
+//
+
+const MAX_HISTORY = 2000
+
+type CopyHistory = Record<string, string>
+
+async function loadHistory(): Promise<CopyHistory> {
+  const { copyHistory } = await chrome.storage.local.get('copyHistory')
+  return (copyHistory as CopyHistory | undefined) ?? {}
+}
+
+export async function lastCopied(url: string): Promise<Date | undefined> {
+  const when = (await loadHistory())[url]
+  return when ? new Date(when) : undefined
+}
+
+// Oldest dropped past 2000 links
+//
+export async function recordCopy(url: string): Promise<void> {
+  const history = await loadHistory()
+  delete history[url]
+  history[url] = new Date().toISOString()
+
+  const entries = Object.entries(history)
+  const trimmed = Object.fromEntries(entries.slice(Math.max(0, entries.length - MAX_HISTORY)))
+  await chrome.storage.local.set({ copyHistory: trimmed })
 }

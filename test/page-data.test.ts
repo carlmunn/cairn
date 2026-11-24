@@ -44,6 +44,18 @@ describe('getPageData', () => {
     expect(data.text).not.toContain('Menu')
   })
 
+  it('reads the text selected on the page', () => {
+    const heading = document.querySelector('h2')
+    if (!heading) throw new Error('no h2')
+    const range = document.createRange()
+    range.selectNodeContents(heading)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    expect(getPageData().selection).toBe('Pancake stack')
+    window.getSelection()?.removeAllRanges()
+    expect(getPageData().selection).toBe('')
+  })
+
   it('falls back to the document title without og:title', () => {
     document.head.querySelector('meta[property="og:title"]')?.remove()
     expect(getPageData().title).toBe('Grid tricks | CSS Weekly')

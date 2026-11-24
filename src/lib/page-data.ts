@@ -10,6 +10,7 @@ export interface PageData {
   codeLangs: string[]
   text: string
   lang: string
+  selection: string
 }
 
 // Runs inside the page through chrome.scripting.executeScript, so it must be
@@ -45,6 +46,7 @@ export function getPageData(): PageData {
     codeLangs: [...codeLangs],
     text: main ? textOf(main).slice(0, 4000) : '',
     lang: document.documentElement.lang || '',
+    selection: (window.getSelection()?.toString() ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
   }
 }
 
@@ -64,5 +66,6 @@ export function pageDataFromTab(tab: chrome.tabs.Tab): PageData {
     codeLangs: [],
     text: '',
     lang: '',
+    selection: '',
   }
 }

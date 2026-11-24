@@ -1,12 +1,12 @@
 import { normalizeTag } from '@/lib/tags'
 
-// Builds the text that gets pasted into Roam Research.
+// Builds the text that gets pasted into Roam Research. Default matches how I write
+// most entries, tags first:
 //
-// With a description:
-//   - [Title](https://example.com) #bookmark #css
-//       - Short description of the page
+//   - #security #ukraine [Ukraine businesses warned of sabotage](https://www.bbc.co.uk/news/...)
+//       - An alert issued on Tuesday warns of an increased risk of sabotage attacks.
 //
-// Roam turns a pasted markdown list into nested blocks.
+// Roam turns the pasted markdown list into nested blocks (checked in Roam, Nov 2026).
 //
 
 export interface RoamEntry {
@@ -18,11 +18,12 @@ export interface RoamEntry {
 
 export interface RoamOptions {
   includeDescription: boolean
+  tagsFirst: boolean
 }
 
 const MAX_DESCRIPTION = 300
 
-// Single words become #tag, anything with spaces or odd characters becomes #[[tag]]
+// #tag, my camelCase (#aiSkills), or #[[tag]] for anything with odd characters (#[[c#]])
 //
 export function toRoamTag(tag: string): string {
   const clean = normalizeTag(tag)
@@ -31,10 +32,22 @@ export function toRoamTag(tag: string): string {
   return /^[\w-]+$/u.test(clean) ? `#${clean}` : `#[[${clean}]]`
 }
 
+// Roam syntax that would turn page text into links or refs: [[page]], ((block)), {{embed}}
+//
+export function escapeRoamText(text: string): string {
+  return text
+    .replace(/\[\[/g, '[ [')
+    .replace(/\]\]/g, '] ]')
+    .replace(/\(\(/g, '( (')
+    .replace(/\)\)/g, ') )')
+    .replace(/\{\{/g, '{ {')
+    .replace(/\}\}/g, '} }')
+}
+
 // Square brackets in the link text would break [text](url)
 //
 export function escapeLinkText(text: string): string {
-  return text.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim()
+  return escapeRoamText(text.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim())
 }
 
 // Brackets and spaces in the URL would end the (url) part early
@@ -55,8 +68,8 @@ export function shortenDescription(description: string): string {
 export function buildRoamString(entry: RoamEntry, options: RoamOptions): string {
   const tags = entry.tags.map(toRoamTag).filter(Boolean).join(' ')
   const link = `[${escapeLinkText(entry.title) || entry.url}](${escapeLinkUrl(entry.url)})`
-  const block = [link, tags].filter(Boolean).join(' ')
-  const description = shortenDescription(entry.description)
+  const block = (options.tagsFirst ? [tags, link] : [link, tags]).filter(Boolean).join(' ')
+  const description = escapeRoamText(shortenDescription(entry.description))
 
   if (!options.includeDescription || !description) return block
 
