@@ -21,7 +21,7 @@ Pasting that into Roam gives a block with the description nested under it (check
 
 Keys in the popup:
 - `Enter` copies and closes
-- `Tab` in the tags field takes the first matching tag
+- Tags field: commas or `#tags` with spaces (`css, web design` or `#css #grid`). `Tab` takes the first matching tag
 - `Alt+1` / `Alt+2` / `Alt+3` toggle `#interesting` / `#investigate` / `#notRead`
 - `Shift+Enter` new line in the description, `Cmd+Enter` copies from there
 - `Esc` closes
@@ -29,29 +29,33 @@ Keys in the popup:
 ## What it does
 Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 tags per entry, link text short (median 7 chars)
 
-- Title: `og:title`, then `twitter:title`, then `<title>`, then host + path (`example.com/docs/setup`). Site names stripped (`| Ars Technica`, `- YouTube`). Cut to 50 chars at a colon or a word, no dangling "to"/"of". Full title one click away
-- Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars. `[[`, `((` and `{{` are broken up so they don't become Roam links or embeds
-- URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
-- "Already copied on …" shows if I've copied the same link before (last 2000 links)
+- Title: `og:title`, then `twitter:title`, then `<title>`, then host + path (`example.com/docs/setup`). Site names stripped (`| Ars Technica`, `- YouTube`). Cut to 50 chars at a colon or a word, no dangling "to"/"of" or comma (one long word: cut with `…`). Full title one click away
+- Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars. `[[`, `((`, `{{` and `::` are broken up so they don't become Roam links, embeds or attributes. `#hashtags` and `__dunder__` words go in `code`, `**`/`^^`/`~~` markers are removed
+- URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=` on any Amazon site, Medium `source`, Reddit `share_id`, Facebook `mibextid`, Google search `ved`/`ei`/`oq`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
+- "Already copied on …" shows if I've copied the same link before (last 2000 links). `www.`, a trailing `/` and http/https don't count as different
 - Tags (rules, instant): up to 3, using my tag names (`js` not `javascript`, `mac` not `macos`, `dotnet` for C#)
   - `#youtube` for YouTube links, `#github`, `#wiki`
   - Places and organisations: `#ukraine`, `#russia`, `#uk`, `#nz`, `#apple`...
+  - Words with an everyday meaning only match as the tech: `React`, `Rust`, `Apple` with a capital (not "markets react"), `aws lambda` not `lambda`. Plain "game", "map", "design", "terminal" aren't matched. Limit: a capitalised word at the start of a headline ("Rust on the old ship") still matches
   - Any tag I've used at least twice, from `src/data/roam-tags.json` plus tags used in Cairn. So after adding `#kubernetes` twice, it gets picked up on pages. Twice so typos don't spread
 - Autocomplete: typing in the tags field shows my tags that start with it, most used first. `Tab` takes the first
   - Code block languages
   - No `#bookmark`. Vague tags (`web`, `software`, `article`) are never picked automatically
   - Weaker matches and meta keywords show as chips under the tags field
-- Selection as tag (toggle, on by default): select 1 to 3 words on the page before opening Cairn and they become the first tag, in my format (`Web Design` → `#webDesign`, `Ukraine's` → `#ukraine`, `C#` → `#[[c#]]`). More than 3 words is ignored
+  - Meta keywords and AI tags use my spelling: `JavaScript` → `#js`, `macOS` → `#mac` (`SYNONYMS`)
+- Selection as tag (toggle, on by default): select 1 to 3 words on the page before opening Cairn and they become the first tag, in my format (`Web Design` → `#webDesign`, `Ukraine's` → `#ukraine`, `C#` → `#[[c#]]`). More than 3 words is ignored. Works for text selected in a text box too (not password fields). Not inside iframes
 - Workflow chips: `#interesting`, `#investigate`, `#notRead`. Never picked automatically
 - AI (optional): Gemini Nano through Chrome's Prompt API, JSON output in English. German, Spanish, French and Japanese pages are declared as input languages
   - Suggests a short title, a one-sentence description and up to 3 tags. Gets my 80 most used tags so it reuses them
   - AI description is used unless I've edited the description; the page's own is one click away ("Page:")
   - AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
-  - AI title replaces a title that had to be cut, unless I've edited it
+  - AI title (shortened like any title) replaces a title that had to be cut, unless I've edited it
   - "Download AI model" link shows if the model isn't on the machine yet
   - Runs in the background service worker, so it keeps going if the popup closes (switching tabs, clicking away). Status says "AI… (safe to close)"
   - Icon badge for the tab: `…` working, `✓` ready, `!` failed. Reopen the popup and the result is there, no second model call
-  - Badge clears when I copy; result and badge clear when the tab goes to a new page
+  - Badge clears when I copy; result and badge clear when the tab goes to a new page (also for in-page navigation, like YouTube's next video). A result that finishes after the tab moved on is dropped
+  - Model not ready, or a reply with nothing usable: `!` and "AI failed: …", not an empty `✓`
+  - A job still "running" after 90s was lost (Chrome stopped the worker): reopening the popup runs it again
   - Falls back to running in the popup if the background can't reach the Prompt API (then closing the popup stops it)
 - Tag format: `#tag`, camelCase for two words (`#aiSkills`), `#[[c#]]` for odd characters
 - Settings (checkboxes, remembered, under the fold): tags first, selection tag, description (as child block), AI
@@ -60,15 +64,17 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
 - The status shows a short reason, e.g. `AI failed: TimeoutError`
 - A "Copy log" link appears next to it. It copies a text log to paste to Claude: Cairn and Chrome versions, settings, page URL, the output, then each step with timings (page read, tags, AI availability, AI prompt and reply) and every warning or error with its name and stack
 - "Copy debug log" under the fold copies the same log any time
+- Lines marked `[background]` come from the service worker during the AI job (session timings, the model's reply, the real error)
 - Uncaught errors and unhandled promise rejections are caught into the log too
 - Also in the popup's console: right-click the popup → Inspect
 
 AI failures handled:
 - Chrome rejects JSON output (`responseConstraint`): retries asking for JSON in the prompt
-- Slow model (CPU only): status says "AI… still working" after 8s, gives up after 60s
+- Slow model (CPU only): status adds "· still working" after 8s, gives up after 60s
 
 ## Lists to edit
-- `src/lib/tags.ts`: `ALIASES` (my tag -> words on a page), `NOT_MATCHED`, `DOMAIN_TAGS`, `WORKFLOW_TAGS`
+- `src/lib/tags.ts`: `ALIASES` (my tag -> words on a page; a capital letter = case-sensitive), `SYNONYMS` (other spellings of my tags, for AI and meta keywords), `NOT_MATCHED`, `DOMAIN_TAGS`, `WORKFLOW_TAGS`
+- `src/lib/clean-url.ts`: `TRACKING_PARAMS`, `TRACKING_PREFIXES`, `SITE_PARAMS` (per-site tracking)
 - `src/data/roam-tags.json`: regenerate from a fresh Roam export (Markdown):
 
 ```bash
@@ -86,7 +92,7 @@ pnpm build      # typecheck + build to dist/
 Stack: CRXJS 3, Vite 8, TypeScript 7 (strict), Vitest 5 + happy-dom. Node from `mise.toml`.
 
 ## Files
-- `manifest.config.ts`: manifest (permissions: `activeTab`, `scripting`, `storage`, `clipboardWrite`)
+- `manifest.config.ts`: manifest (permissions: `activeTab`, `scripting`, `storage`)
 - `src/popup/`: popup UI
 - `src/lib/page-data.ts`: `getPageData()` runs inside the page via `chrome.scripting.executeScript`. Must stay self-contained (no imports)
 - `src/lib/clean-url.ts`, `title.ts`, `tags.ts`, `roam.ts`: pure functions, tested in `test/`
@@ -98,10 +104,12 @@ Stack: CRXJS 3, Vite 8, TypeScript 7 (strict), Vitest 5 + happy-dom. Node from `
 ## Testing
 - `pnpm test`: unit tests (Vitest)
 - Nov 2026: the built extension was also loaded into headless Chromium (Playwright) with a fake Gemini Nano in the service worker, to check the background flow and badge
+- 25 Nov 2026, same setup: lost job rerun, navigating mid-run, model not ready, empty reply, `[background]` log lines, `#css #grid`, slow status, AI toggled quickly, a BBC-style page (no `#react`, site name stripped, tracking removed, "already copied" with a trailing `/`)
 
 ## Not tested yet
 - This version in real Chrome. Unit tested, and the built popup was driven in headless Chrome with the extension APIs and Gemini Nano stubbed (Nov 2026)
 - The model download button
+- Background AI with the real Gemini Nano, and a run over 30s (keep-alive)
 
 ## Ideas
 - Use `<link rel="canonical">` when it's cleaner than the tab URL
