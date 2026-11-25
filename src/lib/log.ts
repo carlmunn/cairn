@@ -5,7 +5,15 @@
 export type LogLevel = 'info' | 'warn' | 'error'
 
 interface Entry {
+  seq: number
   at: number
+  level: LogLevel
+  message: string
+}
+
+// A log line without its time, e.g. carried from the background worker to the popup
+//
+export interface LogLine {
   level: LogLevel
   message: string
 }
@@ -16,6 +24,7 @@ const STACK_LINES = 6
 
 const started = Date.now()
 const entries: Entry[] = []
+let seq = 0
 const listeners: Array<(level: LogLevel) => void> = []
 
 // "TimeoutError: signal timed out". DOMExceptions otherwise log as "[object DOMException]"
@@ -45,13 +54,21 @@ function formatDetail(detail: unknown): string {
   }
   if (typeof detail === 'string') return detail
 
-  const json = JSON.stringify(detail)
+  let json: string
+  try {
+    json = JSON.stringify(detail) ?? String(detail)
+  } catch {
+    // Objects that refer to themselves
+    //
+    json = String(detail)
+  }
   return json.length > MAX_DETAIL ? `${json.slice(0, MAX_DETAIL)}…` : json
 }
 
 export function log(level: LogLevel, message: string, detail?: unknown): void {
   const text = [message, formatDetail(detail)].filter(Boolean).join(' ')
-  entries.push({ at: Date.now() - started, level, message: text })
+  seq += 1
+  entries.push({ seq, at: Date.now() - started, level, message: text })
   if (entries.length > MAX_ENTRIES) entries.shift()
 
   const consoleFn = level === 'info' ? console.log : level === 'warn' ? console.warn : console.error
@@ -62,6 +79,14 @@ export function log(level: LogLevel, message: string, detail?: unknown): void {
 export const logInfo = (message: string, detail?: unknown): void => log('info', message, detail)
 export const logWarn = (message: string, detail?: unknown): void => log('warn', message, detail)
 export const logError = (message: string, detail?: unknown): void => log('error', message, detail)
+
+// Lines logged after a mark, e.g. during one AI job in the background worker
+//
+export const logMark = (): number => seq
+
+export function logSince(mark: number): LogLine[] {
+  return entries.filter((entry) => entry.seq > mark).map(({ level, message }) => ({ level, message }))
+}
 
 export function onLog(listener: (level: LogLevel) => void): void {
   listeners.push(listener)

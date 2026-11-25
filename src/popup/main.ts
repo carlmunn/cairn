@@ -1,7 +1,7 @@
 import { aiStatus, downloadModel, suggestWithAi, type AiStatus, type AiSuggestion } from '@/lib/ai'
-import { getJob, jobKey, setBadge, type AiJob, type AiJobRequest } from '@/lib/ai-jobs'
+import { STALE_MS, clearJob, getJob, jobKey, reusableJob, setBadge, type AiJob, type AiJobRequest } from '@/lib/ai-jobs'
 import { cleanUrl } from '@/lib/clean-url'
-import { chromeVersion, describeError, formatLog, logError, logInfo, logWarn, onLog } from '@/lib/log'
+import { chromeVersion, describeError, formatLog, log, logError, logInfo, logWarn, onLog } from '@/lib/log'
 import { getPageData, pageDataFromTab, type PageData } from '@/lib/page-data'
 import { buildRoamString } from '@/lib/roam'
 import {
@@ -331,22 +331,32 @@ function applySuggestion(suggestion: AiSuggestion, where: string): void {
   setStatus('AI ✓', 'ok')
 }
 
+// Short reason in the status ("AI failed: model not ready"), the whole error in the log
+//
 function showAiError(reason: string): void {
-  setStatus(`AI failed: ${reason.split(':')[0]}`, 'warn')
+  const short = reason.replace(/^(?:Error|DOMException):\s*/, '').replace(/^(\w+Error):.*/, '$1')
+  setStatus(`AI failed: ${short.length > 40 ? `${short.slice(0, 39)}…` : short}`, 'warn')
   logError('AI failed:', reason)
 }
 
-// Resolves when the background finishes the job for this tab (it writes to storage.session)
+// Resolves when the background finishes the job for this tab (it writes to storage.session).
+// Gives up when the job would count as lost, so the popup can't wait forever
 //
-function waitForJob(tabId: number, url: string): Promise<AiJob> {
+function waitForJob(tabId: number, job: AiJob): Promise<AiJob> {
   return new Promise((resolve) => {
-    const listener = (changes: Record<string, chrome.storage.StorageChange>): void => {
-      const job = changes[jobKey(tabId)]?.newValue as AiJob | undefined
-      if (!job || job.url !== url || job.status === 'running') return
-
+    const done = (result: AiJob): void => {
       chrome.storage.session.onChanged.removeListener(listener)
-      resolve(job)
+      clearTimeout(timer)
+      resolve(result)
     }
+    const listener = (changes: Record<string, chrome.storage.StorageChange>): void => {
+      const changed = changes[jobKey(tabId)]?.newValue as AiJob | undefined
+      if (changed && changed.url === job.url && changed.status !== 'running') done(changed)
+    }
+    const timer = setTimeout(
+      () => done({ ...job, status: 'error', error: 'Background AI job was lost (worker stopped)' }),
+      Math.max(0, job.startedAt + STALE_MS - Date.now()),
+    )
     chrome.storage.session.onChanged.addListener(listener)
   })
 }
@@ -361,6 +371,7 @@ async function backgroundStatus(lang: string): Promise<AiStatus> {
 }
 
 function finishJob(job: AiJob): void {
+  job.log?.forEach((line) => log(line.level, `[background] ${line.message}`))
   if (!ui.aiEnabled.checked) return setStatus('')
   if (job.status === 'done' && job.suggestion) return applySuggestion(job.suggestion, 'background')
   showAiError(job.error ?? 'Unknown error')
@@ -375,11 +386,11 @@ async function runAi(): Promise<void> {
 
   const slow = setTimeout(() => setStatus('AI… still working'), SLOW_AI_MS)
   try {
-    const earlier = tabId === undefined ? undefined : await getJob(tabId)
-    if (tabId !== undefined && earlier && earlier.url === url && earlier.status !== 'error') {
+    const earlier = tabId === undefined ? undefined : reusableJob(await getJob(tabId), url, Date.now())
+    if (tabId !== undefined && earlier) {
       logInfo(`AI job from earlier: ${earlier.status}`)
       setStatus(earlier.status === 'running' ? 'AI… (running in background)' : 'AI…')
-      return finishJob(earlier.status === 'running' ? await waitForJob(tabId, url) : earlier)
+      return finishJob(earlier.status === 'running' ? await waitForJob(tabId, earlier) : earlier)
     }
 
     const [inBackground, inPopup] = await Promise.all([backgroundStatus(state.page.lang), aiStatus(state.page.lang)])
@@ -396,6 +407,18 @@ async function runAi(): Promise<void> {
   } finally {
     clearTimeout(slow)
   }
+}
+
+// A result for another page in this tab (e.g. YouTube moved to the next video without
+// reloading): drop it, so the badge doesn't show ✓ for the wrong page
+//
+async function forgetOtherPage(tabId: number, url: string): Promise<void> {
+  const job = await getJob(tabId)
+  if (!job || job.url === url) return
+
+  logInfo('Dropping the AI job for the page this tab showed before')
+  await clearJob(tabId)
+  await setBadge(tabId, 'clear')
 }
 
 async function runInBackground(tabId: number): Promise<void> {
@@ -628,6 +651,7 @@ async function start(): Promise<void> {
   ui.copy.focus()
   if (!scripted) setStatus("Can't read this page, using tab title", 'warn')
 
+  if (tab.id !== undefined) await forgetOtherPage(tab.id, cleaned.url)
   await Promise.all([showSeen(cleaned.url), runAi()])
 }
 

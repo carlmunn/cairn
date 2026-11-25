@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { cleanAiDescription, cleanAiTitle, describeError, parseSuggestion, parseTags, sessionOptions } from '@/lib/ai'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanAiDescription, cleanAiTitle, describeError, parseSuggestion, parseTags, sessionOptions, suggestWithAi } from '@/lib/ai'
 import { fullTitle, pickTitle, shortenTitle, stripSiteSuffix, titleFromUrl } from '@/lib/title'
+import type { PageData } from '@/lib/page-data'
 
 describe('shortenTitle', () => {
   it('leaves short titles alone', () => {
@@ -132,5 +133,32 @@ describe('debug log', () => {
     expect(text).toMatch(/info  Page read: \{"title":"T"\}/)
     expect(text).toMatch(/error AI failed: TimeoutError: signal timed out/)
     expect(chromeVersion('Mozilla/5.0 ... Chrome/149.0.7520.12 Safari/537.36')).toBe('149.0.7520.12')
+  })
+})
+
+describe('suggestWithAi', () => {
+  const page = { title: 'T', description: '', headings: [], text: '', lang: 'en' } as unknown as PageData
+  const fakeModel = (availability: string, reply: string) => ({
+    availability: async () => availability,
+    create: async () => ({ prompt: async () => reply, destroy() {} }),
+  })
+
+  afterEach(() => {
+    delete (globalThis as { LanguageModel?: unknown }).LanguageModel
+  })
+
+  it('fails (not an empty ✓) when the model is not ready', async () => {
+    ;(globalThis as { LanguageModel?: unknown }).LanguageModel = fakeModel('downloadable', '')
+    await expect(suggestWithAi(page, 'T', [])).rejects.toThrow('AI model not ready (downloadable)')
+  })
+
+  it('fails when the reply has nothing usable', async () => {
+    ;(globalThis as { LanguageModel?: unknown }).LanguageModel = fakeModel('available', '{}')
+    await expect(suggestWithAi(page, 'T', [])).rejects.toThrow('no usable reply')
+  })
+
+  it('returns the suggestion', async () => {
+    ;(globalThis as { LanguageModel?: unknown }).LanguageModel = fakeModel('available', '{"title":"A","description":"B","tags":["css"]}')
+    await expect(suggestWithAi(page, 'T', [])).resolves.toMatchObject({ title: 'A', tags: ['css'] })
   })
 })

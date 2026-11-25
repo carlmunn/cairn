@@ -1,5 +1,5 @@
 import { suggestWithAi, type AiSuggestion } from '@/lib/ai'
-import { describeError, logError, logInfo } from '@/lib/log'
+import { describeError, logError, logInfo, logMark, logSince, type LogLine } from '@/lib/log'
 import type { PageData } from '@/lib/page-data'
 
 // AI runs in the background service worker so it carries on when the popup closes.
@@ -24,6 +24,9 @@ export interface AiJob {
   finishedAt?: number
   suggestion?: AiSuggestion
   error?: string
+  // What the worker logged during the job, so the popup's "Copy log" has it too
+  //
+  log?: LogLine[]
 }
 
 export const jobKey = (tabId: number): string => `aiJob:${tabId}`
@@ -48,31 +51,56 @@ export interface JobDeps {
   now: () => number
 }
 
+// A job still "running" after this was lost: the worker was stopped mid-job.
+// Longer than the AI timeout (60s) plus starting the session
+//
+export const STALE_MS = 90_000
+
+// A finished job, or one still running and not lost, for this page
+//
+export function reusableJob(job: AiJob | undefined, url: string, now: number): AiJob | undefined {
+  if (!job || job.url !== url) return undefined
+  if (job.status === 'done') return job
+  if (job.status === 'running' && now - job.startedAt < STALE_MS) return job
+  return undefined
+}
+
+const sameJob = (a: AiJob | undefined, b: AiJob): boolean => a?.url === b.url && a.startedAt === b.startedAt
+
 // Same page already running or done: reuse it instead of asking the model again
 //
 export async function runJob(request: AiJobRequest, deps: JobDeps): Promise<AiJob> {
-  const existing = await deps.getJob(request.tabId)
-  if (existing && existing.url === request.url && existing.status !== 'error') return existing
+  const existing = reusableJob(await deps.getJob(request.tabId), request.url, deps.now())
+  if (existing) return existing
 
+  const mark = logMark()
   const job: AiJob = { url: request.url, status: 'running', startedAt: deps.now() }
   await deps.setJob(request.tabId, job)
   await deps.setBadge(request.tabId, 'running')
   logInfo(`AI job started for tab ${request.tabId}`)
 
+  // Only store the result if the tab still wants it: not if it moved to another page
+  // or closed while the model worked (that would put ✓ on the wrong page)
+  //
+  const finish = async (result: AiJob): Promise<AiJob> => {
+    const final = { ...result, log: logSince(mark) }
+    if (!sameJob(await deps.getJob(request.tabId), job)) {
+      logInfo(`AI job for tab ${request.tabId} dropped: the tab moved on or closed`)
+      return final
+    }
+    await deps.setJob(request.tabId, final)
+    await deps.setBadge(request.tabId, final.status)
+    return final
+  }
+
   const stopKeepAlive = deps.keepAlive()
   try {
     const suggestion = await deps.suggest(request.page, request.title, request.knownTags)
-    const done: AiJob = { ...job, status: 'done', suggestion, finishedAt: deps.now() }
-    await deps.setJob(request.tabId, done)
-    await deps.setBadge(request.tabId, 'done')
-    logInfo(`AI job done in ${done.finishedAt! - job.startedAt}ms`)
-    return done
+    logInfo(`AI job done in ${deps.now() - job.startedAt}ms`)
+    return await finish({ ...job, status: 'done', suggestion, finishedAt: deps.now() })
   } catch (error) {
-    const failed: AiJob = { ...job, status: 'error', error: describeError(error), finishedAt: deps.now() }
-    await deps.setJob(request.tabId, failed)
-    await deps.setBadge(request.tabId, 'error')
     logError('AI job failed:', error)
-    return failed
+    return await finish({ ...job, status: 'error', error: describeError(error), finishedAt: deps.now() })
   } finally {
     stopKeepAlive()
   }

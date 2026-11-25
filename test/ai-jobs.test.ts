@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { runJob, type AiJob, type AiJobRequest, type JobDeps } from '@/lib/ai-jobs'
+import { STALE_MS, reusableJob, runJob, type AiJob, type AiJobRequest, type JobDeps } from '@/lib/ai-jobs'
+import { logInfo } from '@/lib/log'
 import type { PageData } from '@/lib/page-data'
 
 const page = { title: 'T', description: '', headings: [], text: '', lang: 'en' } as unknown as PageData
@@ -82,5 +83,69 @@ describe('runJob', () => {
     await runJob(request, deps)
     expect(aliveDuringSuggest).toBe(true)
     expect(isAlive()).toBe(false)
+  })
+
+  it('starts again when a "running" job was lost (worker stopped mid-job)', async () => {
+    let calls = 0
+    const { deps, jobs } = fakeDeps({ suggest: async () => (calls++, suggestion), now: () => 200_000 })
+    jobs.set(7, { url: request.url, status: 'running', startedAt: 200_000 - STALE_MS - 1 })
+    const job = await runJob(request, deps)
+    expect(calls).toBe(1)
+    expect(job.status).toBe('done')
+  })
+
+  it('drops the result if the tab moved to another page while the model worked', async () => {
+    const holder: { jobs?: Map<number, AiJob> } = {}
+    const { deps, jobs, badges } = fakeDeps({
+      suggest: async () => {
+        holder.jobs?.delete(7) // tabs.onUpdated cleared it
+        holder.jobs?.set(7, { url: 'https://e.com/next', status: 'running', startedAt: 99 })
+        return suggestion
+      },
+    })
+    holder.jobs = jobs
+    const job = await runJob(request, deps)
+    expect(job.status).toBe('done')
+    expect(jobs.get(7)?.url).toBe('https://e.com/next')
+    expect(badges).toEqual(['running'])
+  })
+
+  it("doesn't store anything if the tab closed while the model worked", async () => {
+    const holder: { jobs?: Map<number, AiJob> } = {}
+    const { deps, jobs, badges } = fakeDeps({
+      suggest: async () => {
+        holder.jobs?.delete(7)
+        return suggestion
+      },
+    })
+    holder.jobs = jobs
+    await runJob(request, deps)
+    expect(jobs.has(7)).toBe(false)
+    expect(badges).toEqual(['running'])
+  })
+
+  it('keeps what was logged during the job, for the popup', async () => {
+    logInfo('before the job')
+    const { deps } = fakeDeps({
+      suggest: async () => {
+        logInfo('AI replied in 1234ms')
+        return suggestion
+      },
+    })
+    const job = await runJob(request, deps)
+    const messages = job.log?.map((line) => line.message) ?? []
+    expect(messages.some((m) => m.includes('AI replied in 1234ms'))).toBe(true)
+    expect(messages.some((m) => m.includes('before the job'))).toBe(false)
+  })
+})
+
+describe('reusableJob', () => {
+  const url = 'https://e.com/a'
+  it('reuses done jobs and fresh running ones for the same page only', () => {
+    expect(reusableJob({ url, status: 'done', startedAt: 0 }, url, 1e9)?.status).toBe('done')
+    expect(reusableJob({ url, status: 'running', startedAt: 1000 }, url, 2000)?.status).toBe('running')
+    expect(reusableJob({ url, status: 'running', startedAt: 1000 }, url, 1000 + STALE_MS)).toBeUndefined()
+    expect(reusableJob({ url, status: 'error', startedAt: 1000 }, url, 2000)).toBeUndefined()
+    expect(reusableJob({ url, status: 'done', startedAt: 0 }, 'https://e.com/b', 1)).toBeUndefined()
   })
 })

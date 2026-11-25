@@ -6,7 +6,7 @@ export { describeError }
 
 // Optional suggestions from Gemini Nano, running on this machine through Chrome's
 // Prompt API: a short title, a one-sentence description and up to 3 tags.
-// Nothing happens if the model isn't there.
+// Throws if the model isn't ready or gives nothing usable.
 //
 
 export type AiStatus = LanguageModelAvailability | 'unsupported'
@@ -161,7 +161,8 @@ async function promptForSuggestion(session: LanguageModelSession, prompt: string
 
 export async function suggestWithAi(page: PageData, title: string, existingTags: string[]): Promise<AiSuggestion> {
   const lm = model()
-  if (!lm || (await aiStatus(page.lang)) !== 'available') return { title: '', description: '', tags: [] }
+  const status = await aiStatus(page.lang)
+  if (!lm || status !== 'available') throw new Error(`AI model not ready (${status})`)
 
   const signal = AbortSignal.timeout(TIMEOUT_MS)
   const options = sessionOptions(page.lang)
@@ -176,7 +177,11 @@ export async function suggestWithAi(page: PageData, title: string, existingTags:
     started = Date.now()
     const reply = await promptForSuggestion(session, prompt, signal)
     logInfo(`AI replied in ${Date.now() - started}ms:`, reply.slice(0, 300))
-    return parseSuggestion(reply)
+    const suggestion = parseSuggestion(reply)
+    if (!suggestion.title && !suggestion.description && suggestion.tags.length === 0) {
+      throw new Error('The model gave no usable reply')
+    }
+    return suggestion
   } finally {
     session.destroy()
   }
