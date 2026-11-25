@@ -16,7 +16,8 @@ export const WORKFLOW_TAGS = ['interesting', 'investigate', 'notRead']
 
 export type KnownTags = Record<string, number>
 
-// My tag -> words on a page that mean it. Matched as whole words, case-insensitive
+// My tag -> words on a page that mean it. Matched as whole words, case-insensitive,
+// except phrases with a capital letter: "React" is the library, "react to" is not
 //
 const ALIASES: Record<string, string[]> = {
   js: ['javascript', 'js', 'ecmascript'],
@@ -25,26 +26,26 @@ const ALIASES: Record<string, string[]> = {
   rails: ['rails', 'ruby on rails', 'activerecord', 'hotwire'],
   ruby: ['ruby'],
   python: ['python'],
-  rust: ['rust', 'cargo'],
+  rust: ['Rust', 'rustlang', 'rust-lang'],
   dotnet: ['.net', 'dotnet', 'asp.net', 'c#', 'csharp', 'blazor', 'linq'],
-  react: ['react', 'reactjs', 'jsx'],
+  react: ['React', 'reactjs', 'react.js', 'jsx'],
   nodejs: ['node.js', 'nodejs'],
   postgres: ['postgres', 'postgresql'],
   database: ['database', 'mysql', 'sqlite', 'mariadb'],
   docker: ['docker', 'dockerfile', 'container image'],
-  aws: ['aws', 'amazon web services', 'lambda', 'ec2'],
+  aws: ['aws', 'amazon web services', 'aws lambda', 'ec2'],
   azure: ['azure'],
   linux: ['linux', 'ubuntu', 'debian', 'systemd', 'linux kernel'],
   mac: ['macos', 'mac os', 'os x', 'macbook'],
   windows: ['windows 10', 'windows 11', 'windows server', 'microsoft windows'],
-  shell: ['bash', 'zsh', 'shell script', 'command line', 'terminal'],
-  network: ['networking', 'tcp', 'udp', 'bgp', 'ipv6', 'tailscale', 'router'],
+  shell: ['bash', 'zsh', 'shell script', 'command line', 'command-line'],
+  network: ['networking', 'tcp', 'udp', 'bgp', 'ipv6', 'tailscale'],
   vpn: ['vpn', 'wireguard'],
   security: ['security', 'vulnerability', 'exploit', 'cve', 'malware', 'ransomware', 'cyber attack', 'cyberattack', 'hackers', 'hacking', 'phishing', 'sabotage', 'espionage'],
-  ai: ['ai', 'artificial intelligence', 'machine learning', 'chatgpt', 'openai', 'gemini'],
+  ai: ['ai', 'artificial intelligence', 'machine learning', 'chatgpt', 'openai', 'google gemini', 'gemini nano'],
   llm: ['llm', 'llms', 'large language model'],
-  claude: ['claude', 'anthropic'],
-  design: ['design', 'web design', 'ux', 'ui design'],
+  claude: ['anthropic', 'claude code', 'claude ai', 'claude.ai', 'claude opus', 'claude sonnet', 'claude haiku'],
+  design: ['web design', 'ux', 'ux design', 'ui design', 'graphic design'],
   font: ['font', 'fonts', 'typography', 'typeface'],
   vim: ['vim', 'neovim'],
   hardware: ['cpu', 'gpu', 'motherboard', 'hardware'],
@@ -52,9 +53,9 @@ const ALIASES: Record<string, string[]> = {
   math: ['math', 'maths', 'mathematics', 'algebra', 'calculus'],
   economics: ['economics', 'economy', 'inflation', 'gdp', 'recession', 'interest rates'],
   realestate: ['real estate', 'housing market', 'property market', 'mortgage', 'house prices'],
-  game: ['game', 'video game', 'gaming'],
+  game: ['video game', 'video games', 'gaming', 'game dev', 'gamedev', 'game development'],
   email: ['email', 'smtp', 'imap'],
-  map: ['map', 'maps', 'cartography'],
+  map: ['cartography', 'openstreetmap', 'map projection'],
   // Places and organisations
   //
   uk: ['uk', 'united kingdom', 'britain', 'british', 'england', 'scotland', 'wales', 'london', 'leicester'],
@@ -71,7 +72,7 @@ const ALIASES: Record<string, string[]> = {
   japan: ['japan', 'japanese'],
   taiwan: ['taiwan'],
   australia: ['australia', 'australian'],
-  apple: ['apple', 'iphone', 'ipad'],
+  apple: ['Apple', 'iphone', 'ipad'],
   google: ['google'],
   microsoft: ['microsoft'],
 }
@@ -87,6 +88,20 @@ const NOT_MATCHED = new Set(
     'container', 'humor', 'webdesign', 'javascript', 'rubyonrails', 'cmd', 'bash',
   ].map((tag) => tag.toLowerCase()),
 )
+
+// Other spellings of my tags, for tags that come from the AI, meta keywords or a
+// selection: "JavaScript" -> js. Keys are written the way tagKey() writes them
+//
+const SYNONYMS: Record<string, string> = {
+  javascript: 'js', ecmascript: 'js', macos: 'mac', osx: 'mac', postgresql: 'postgres',
+  rubyonrails: 'rails', csharp: 'dotnet', '.net': 'dotnet', reactjs: 'react', golang: 'go',
+  webdesign: 'design', neovim: 'vim', llms: 'llm', largelanguagemodel: 'llm', largelanguagemodels: 'llm',
+  artificialintelligence: 'ai', machinelearning: 'ai', cybersecurity: 'security', infosec: 'security',
+  networking: 'network', fonts: 'font', typography: 'font', maths: 'math', mathematics: 'math',
+  videogame: 'game', videogames: 'game', gaming: 'game', amazonwebservices: 'aws',
+  unitedkingdom: 'uk', britain: 'uk', newzealand: 'nz', unitedstates: 'usa', europeanunion: 'eu',
+  ukrainian: 'ukraine', russian: 'russia', chinese: 'china',
+}
 
 const DOMAIN_TAGS: Record<string, string> = {
   'youtube.com': 'youtube',
@@ -152,8 +167,8 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function phraseRegExp(phrase: string): RegExp {
-  return new RegExp(`(?<![\\w.#+-])${escapeRegExp(phrase)}(?![\\w#+])`, 'gi')
+function phraseRegExp(phrase: string, caseSensitive = false): RegExp {
+  return new RegExp(`(?<![\\w.#+-])${escapeRegExp(phrase)}(?![\\w#+])`, caseSensitive ? 'g' : 'gi')
 }
 
 type Vocabulary = Array<{ tag: string; patterns: RegExp[] }>
@@ -171,18 +186,22 @@ function vocabulary(known: KnownTags): Vocabulary {
   return built
 }
 
+// Known tags already handled by ALIASES (as a tag or a phrase) aren't matched again by
+// name, or "claude" would match Claude Monet
+//
 function buildVocabulary(known: KnownTags): Vocabulary {
-  const covered = new Set(Object.values(ALIASES).flat().map((phrase) => phrase.toLowerCase()))
+  const covered = new Set([...Object.keys(ALIASES), ...Object.values(ALIASES).flat()].map((phrase) => phrase.toLowerCase()))
   const fromKnown = Object.entries(known)
     .filter(([tag, count]) => count >= MIN_USES_TO_MATCH && tag.length >= 3)
     .map(([tag]) => tag)
     .filter((tag) => !NOT_MATCHED.has(tag.toLowerCase()) && !covered.has(tag.toLowerCase()))
-    .map((tag) => [tag, [tag]] as const)
+    .map((tag) => ({ tag, patterns: [phraseRegExp(tag)] }))
 
-  return [...Object.entries(ALIASES), ...fromKnown].map(([tag, phrases]) => ({
+  const aliases = Object.entries(ALIASES).map(([tag, phrases]) => ({
     tag,
-    patterns: phrases.map(phraseRegExp),
+    patterns: phrases.map((phrase) => phraseRegExp(phrase, /[A-Z]/.test(phrase))),
   }))
+  return [...aliases, ...fromKnown]
 }
 
 function countMentions(text: string, patterns: RegExp[]): number {
@@ -235,6 +254,28 @@ function knownSpelling(tag: string, known: KnownTags): string {
   return Object.keys(known).find((name) => name.toLowerCase() === key) ?? normalizeTag(tag)
 }
 
+// My tag for a tag from the AI or meta keywords: "JavaScript" -> js. Not used for a
+// selection: I picked that wording on purpose
+//
+export function canonicalTag(tag: string, known: KnownTags = {}): string {
+  return knownSpelling(SYNONYMS[tagKey(tag)] ?? tag, known)
+}
+
+// The tags field: commas, or #tags separated by spaces ("#css #grid", "css, #web design").
+// A space without a # stays inside a tag: "web design" -> webDesign
+//
+export function splitTags(value: string): string[] {
+  return value.split(/,|\s+(?=#)/)
+}
+
+// The finished tags and the one being typed (after the last comma or " #")
+//
+export function splitTyped(value: string): { done: string[]; typed: string } {
+  const parts = splitTags(value)
+  const typed = (parts.pop() ?? '').trim()
+  return { done: parts.map((part) => part.trim()).filter(Boolean), typed }
+}
+
 export const MAX_SELECTION_WORDS = 3
 
 // Leading/trailing punctuation off a word, but keep a trailing # or + (c#, c++)
@@ -266,7 +307,7 @@ export function selectionTag(selection: string, known: KnownTags = {}): string |
 export function tagCandidates(page: PageData, url: string, known: KnownTags = {}): TagCandidate[] {
   const scores = new Map<string, number>()
   const add = (tag: string, score: number): void => {
-    const name = knownSpelling(tag, known)
+    const name = canonicalTag(tag, known)
     scores.set(name, (scores.get(name) ?? 0) + score)
   }
 

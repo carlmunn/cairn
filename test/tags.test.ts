@@ -3,12 +3,15 @@ import roamTags from '@/data/roam-tags.json'
 import type { PageData } from '@/lib/page-data'
 import {
   autoTags,
+  canonicalTag,
   codeLangTags,
   completeTag,
   domainTag,
   normalizeTag,
   ruleTags,
   selectionTag,
+  splitTags,
+  splitTyped,
   tagCandidates,
   uniqueTags,
   type KnownTags,
@@ -199,5 +202,56 @@ describe('autoTags', () => {
     ]
     expect(autoTags(candidates)).toEqual(['a', 'b', 'c'])
     expect(autoTags([{ tag: 'weak', score: 1 }])).toEqual([])
+  })
+})
+
+describe('ambiguous words', () => {
+  const url = 'https://www.bbc.co.uk/news/business-1'
+
+  it("doesn't take everyday words for tech tags", () => {
+    expect(ruleTags(page({ title: 'How markets react to the Apple results' }), url, known)).toEqual(['apple'])
+    expect(ruleTags(page({ title: 'Old cargo ship covered in rust' }), url, known)).toEqual([])
+    expect(ruleTags(page({ title: 'Map of the airport terminal' }), url, known)).toEqual([])
+    expect(ruleTags(page({ title: 'Claude Monet: the water lilies' }), url, known)).toEqual([])
+  })
+
+  it('still finds them when they mean the tech', () => {
+    expect(ruleTags(page({ title: 'Getting started with React hooks' }), url, known)).toContain('react')
+    expect(ruleTags(page({ title: 'Why Rust is fast' }), url, known)).toContain('rust')
+    expect(ruleTags(page({ title: 'Building agents with Claude Code' }), url, known)).toContain('claude')
+  })
+})
+
+describe('canonicalTag', () => {
+  it('uses my tag for other spellings', () => {
+    expect(canonicalTag('JavaScript', known)).toBe('js')
+    expect(canonicalTag('macOS', known)).toBe('mac')
+    expect(canonicalTag('web design', known)).toBe('design')
+    expect(canonicalTag('Ukrainian', known)).toBe('ukraine')
+  })
+
+  it('keeps tags that have no other spelling', () => {
+    expect(canonicalTag('london', known)).toBe('london')
+    expect(canonicalTag('#Security', known)).toBe('security')
+  })
+
+  it('applies to meta keywords', () => {
+    const candidates = tagCandidates(page({ keywords: ['JavaScript'] }), 'https://example.com/', known)
+    expect(candidates.map((candidate) => candidate.tag)).toContain('js')
+  })
+})
+
+describe('splitTags', () => {
+  it('splits on commas and on #tags separated by spaces', () => {
+    expect(uniqueTags(splitTags('#css #grid'))).toEqual(['css', 'grid'])
+    expect(uniqueTags(splitTags('css, #web design'))).toEqual(['css', 'webDesign'])
+    expect(uniqueTags(splitTags('#[[c#]] #js'))).toEqual(['c#', 'js'])
+    expect(uniqueTags(splitTags('web design'))).toEqual(['webDesign'])
+  })
+
+  it('finds the tag being typed', () => {
+    expect(splitTyped('css, js, ty')).toEqual({ done: ['css', 'js'], typed: 'ty' })
+    expect(splitTyped('#css #ty')).toEqual({ done: ['#css'], typed: '#ty' })
+    expect(splitTyped('css, ')).toEqual({ done: ['css'], typed: '' })
   })
 })

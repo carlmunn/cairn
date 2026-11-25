@@ -18,9 +18,12 @@ import {
   MAX_TAGS,
   WORKFLOW_TAGS,
   autoTags,
+  canonicalTag,
   completeTag,
   normalizeTag,
   selectionTag,
+  splitTags,
+  splitTyped,
   tagCandidates,
   tagKey,
   uniqueTags,
@@ -87,7 +90,7 @@ function setStatus(message: string, tone: '' | 'ok' | 'warn' = ''): void {
 }
 
 function currentTags(): string[] {
-  return uniqueTags(ui.tags.value.split(','))
+  return uniqueTags(splitTags(ui.tags.value))
 }
 
 function setTags(tags: string[]): void {
@@ -122,22 +125,17 @@ function toggleTag(tag: string): void {
 // --- Autocomplete in the tags field ---------------------------------------
 //
 
-// What's being typed: the text after the last comma
+// What's being typed: the text after the last comma or " #"
 //
-function typedTag(): string {
-  const parts = ui.tags.value.split(',')
-  return (parts[parts.length - 1] ?? '').trim()
-}
-
 function updateCompletions(): void {
   if (!state) return
 
-  const done = ui.tags.value.split(',').slice(0, -1)
-  state.completions = document.activeElement === ui.tags ? completeTag(typedTag(), state.known, done) : []
+  const { done, typed } = splitTyped(ui.tags.value)
+  state.completions = document.activeElement === ui.tags ? completeTag(typed, state.known, done) : []
 }
 
 function acceptCompletion(tag: string): void {
-  const done = ui.tags.value.split(',').slice(0, -1).map((part) => part.trim()).filter(Boolean)
+  const { done } = splitTyped(ui.tags.value)
   ui.tags.value = `${[...done, normalizeTag(tag)].join(', ')}, `
   if (state) state.tagsEdited = true
   ui.tags.focus()
@@ -288,7 +286,8 @@ async function copy(): Promise<void> {
 // A title the AI shortened replaces one I had to cut (or a page with no title), unless I've edited it.
 // The other one stays one click away
 //
-function applyAiTitle(aiTitle: string): void {
+function applyAiTitle(suggested: string): void {
+  const aiTitle = shortenTitle(suggested)
   if (!state || !aiTitle || tagKey(aiTitle) === tagKey(ui.title.value)) return
 
   const wasCut = state.fullTitle.length > MAX_TITLE
@@ -318,8 +317,9 @@ function applyAiDescription(aiDescription: string): void {
 function applyAiTags(aiTags: string[]): void {
   if (!state) return
 
-  state.aiTags = aiTags
-  if (!state.tagsEdited && currentTags().length === 0) setTags(aiTags)
+  const known = state.known
+  state.aiTags = uniqueTags(aiTags.map((tag) => canonicalTag(tag, known)))
+  if (!state.tagsEdited && currentTags().length === 0) setTags(state.aiTags)
 }
 
 function applySuggestion(suggestion: AiSuggestion, where: string): void {
