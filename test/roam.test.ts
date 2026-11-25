@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildRoamString, escapeLinkText, escapeLinkUrl, escapeRoamText, shortenDescription, toRoamTag } from '@/lib/roam'
+import { buildRoamString, escapeDescription, escapeLinkText, escapeLinkUrl, escapeRoamText, shortenDescription, toRoamTag } from '@/lib/roam'
 
 describe('toRoamTag', () => {
   it('uses #tag for single words and #[[tag]] for anything else', () => {
@@ -89,5 +89,29 @@ describe('buildRoamString', () => {
     expect(buildRoamString({ ...entry, title: '', tags: [] }, { includeDescription: false, tagsFirst: false })).toBe(
       '[https://example.com/grid](https://example.com/grid)',
     )
+  })
+})
+
+describe('escapeDescription', () => {
+  it('puts #hashtags in code so Roam does not make pages of them', () => {
+    expect(escapeDescription('Join #ukraine talks, #1 pick')).toBe('Join `#ukraine` talks, `#1` pick')
+    expect(escapeDescription('C# and F# are fine')).toBe('C# and F# are fine')
+  })
+
+  it('removes Roam formatting markers and attributes', () => {
+    expect(escapeDescription('Act **now** or ^^never^^ ~~later~~')).toBe('Act now or never later')
+    expect(escapeDescription('Author:: Jane')).toBe('Author: : Jane')
+  })
+
+  it('keeps __dunder__ names as code, not italics', () => {
+    expect(escapeDescription('Define __init__ first')).toBe('Define `__init__` first')
+  })
+
+  it('is used for the description block', () => {
+    const text = buildRoamString(
+      { title: 'T', url: 'https://a.b', description: 'Join #ukraine talks **now**', tags: [] },
+      { includeDescription: true, tagsFirst: true },
+    )
+    expect(text).toBe('- [T](https://a.b)\n    - Join `#ukraine` talks now')
   })
 })

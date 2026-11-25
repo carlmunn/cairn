@@ -56,6 +56,10 @@ const MIN_PART = 15
 //
 const DANGLING = /\s+(?:to|of|the|a|an|and|or|but|for|in|on|with|at|by|from|as|is|are|was|how|why|what|vs\.?|[-–—:,;|])$/i
 
+// Punctuation left at the end after a cut: "Britain, France," -> "Britain, France"
+//
+const TRAILING_PUNCTUATION = /[\s,;:|–—-]+$/
+
 // Prefers a natural break ("Main title: subtitle" -> "Main title"), otherwise cuts at a word
 //
 export function shortenTitle(title: string, max = MAX_TITLE): string {
@@ -68,10 +72,17 @@ export function shortenTitle(title: string, max = MAX_TITLE): string {
   const lastBreak = breaks[breaks.length - 1]
   if (lastBreak !== undefined) return clean.slice(0, lastBreak).trim()
 
-  let cut = clean.slice(0, max + 1)
-  cut = cut.slice(0, Math.max(cut.lastIndexOf(' '), MIN_PART)).trim()
-  while (DANGLING.test(cut)) cut = cut.replace(DANGLING, '').trim()
-  return cut
+  // One long word (or a long first word): cut it and show that it was cut
+  //
+  const space = clean.slice(0, max + 1).lastIndexOf(' ')
+  if (space < MIN_PART) return `${clean.slice(0, max - 1)}…`
+
+  let cut = clean.slice(0, space).trim()
+  for (;;) {
+    const next = cut.replace(DANGLING, '').replace(TRAILING_PUNCTUATION, '').trim()
+    if (next === cut) return cut
+    cut = next
+  }
 }
 
 // Pages with no title at all: "example.com/docs/setup" reads better than the full URL

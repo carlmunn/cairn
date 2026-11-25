@@ -162,3 +162,17 @@ describe('suggestWithAi', () => {
     await expect(suggestWithAi(page, 'T', [])).resolves.toMatchObject({ title: 'A', tags: ['css'] })
   })
 })
+
+describe('shortenTitle cuts', () => {
+  it('drops punctuation left at the end', () => {
+    expect(shortenTitle('Britain, France, Germany, Italy, Spain, Poland, Sweden and Norway agree')).toBe(
+      'Britain, France, Germany, Italy, Spain, Poland',
+    )
+  })
+
+  it('marks a cut inside one long word', () => {
+    const cut = shortenTitle('Supercalifragilisticexpialidociousandmorewordsjoinedtogether here')
+    expect(cut).toHaveLength(50)
+    expect(cut.endsWith('…')).toBe(true)
+  })
+})

@@ -32,7 +32,8 @@ export function toRoamTag(tag: string): string {
   return /^[\w-]+$/u.test(clean) ? `#${clean}` : `#[[${clean}]]`
 }
 
-// Roam syntax that would turn page text into links or refs: [[page]], ((block)), {{embed}}
+// Roam syntax that would turn page text into links, refs or formatting: [[page]],
+// ((block)), {{embed}}, attribute::, **bold**, ^^highlight^^, ~~strike~~
 //
 export function escapeRoamText(text: string): string {
   return text
@@ -42,6 +43,17 @@ export function escapeRoamText(text: string): string {
     .replace(/\)\)/g, ') )')
     .replace(/\{\{/g, '{ {')
     .replace(/\}\}/g, '} }')
+    .replace(/::/g, ': :')
+    .replace(/\*\*|\^\^|~~/g, '')
+}
+
+// The description also gets #hashtags and __dunder__ words put in `code`, so pasting
+// doesn't create Roam pages or italics: "Join #ukraine talks" -> "Join `#ukraine` talks"
+//
+export function escapeDescription(text: string): string {
+  return escapeRoamText(text)
+    .replace(/(^|\s)(#[\p{L}\p{N}_/-]+)/gu, '$1`$2`')
+    .replace(/(^|\s)([^\s`]*__[^\s`]*)(?=\s|$)/g, '$1`$2`')
 }
 
 // Square brackets in the link text would break [text](url)
@@ -69,7 +81,7 @@ export function buildRoamString(entry: RoamEntry, options: RoamOptions): string 
   const tags = entry.tags.map(toRoamTag).filter(Boolean).join(' ')
   const link = `[${escapeLinkText(entry.title) || entry.url}](${escapeLinkUrl(entry.url)})`
   const block = (options.tagsFirst ? [tags, link] : [link, tags]).filter(Boolean).join(' ')
-  const description = escapeRoamText(shortenDescription(entry.description))
+  const description = escapeDescription(shortenDescription(entry.description))
 
   if (!options.includeDescription || !description) return block
 
