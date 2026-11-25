@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { historyKey, lastCopied, recordCopy } from '@/lib/storage'
+import { historyKey, lastCopied, loadSettings, recordCopy, saveSettings } from '@/lib/storage'
 
 // chrome.storage.local, in memory
 //
@@ -33,8 +33,24 @@ describe('copy history', () => {
     expect((await lastCopied('https://www.example.com/old/'))?.toISOString()).toBe('2026-11-20T10:00:00.000Z')
   })
 
+  it('ignores pages with no URL', async () => {
+    await recordCopy('')
+    expect(await lastCopied('')).toBeUndefined()
+  })
+
   it('keeps query strings and fragments apart', () => {
     expect(historyKey('https://www.youtube.com/watch?v=1')).toBe('youtube.com/watch?v=1')
     expect(historyKey('https://example.com/a#part')).toBe('example.com/a#part')
+  })
+})
+
+describe('settings', () => {
+  beforeEach(() => {
+    fakeChrome()
+  })
+
+  it('keeps both of two quick changes', async () => {
+    await Promise.all([saveSettings({ tagsFirst: false }), saveSettings({ aiEnabled: false })])
+    expect(await loadSettings()).toMatchObject({ tagsFirst: false, aiEnabled: false })
   })
 })

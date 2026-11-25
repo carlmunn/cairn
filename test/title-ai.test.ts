@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanAiDescription, cleanAiTitle, describeError, parseSuggestion, parseTags, sessionOptions, suggestWithAi } from '@/lib/ai'
 import { fullTitle, pickTitle, shortenTitle, stripSiteSuffix, titleFromUrl } from '@/lib/title'
 import type { PageData } from '@/lib/page-data'
+import { logInfo } from '@/lib/log'
 
 describe('shortenTitle', () => {
   it('leaves short titles alone', () => {
@@ -174,5 +175,13 @@ describe('shortenTitle cuts', () => {
     const cut = shortenTitle('Supercalifragilisticexpialidociousandmorewordsjoinedtogether here')
     expect(cut).toHaveLength(50)
     expect(cut.endsWith('…')).toBe(true)
+  })
+})
+
+describe('log', () => {
+  it("doesn't throw on objects that refer to themselves", () => {
+    const loop: Record<string, unknown> = { name: 'loop' }
+    loop.self = loop
+    expect(() => logInfo('circular:', loop)).not.toThrow()
   })
 })

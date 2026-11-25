@@ -60,4 +60,30 @@ describe('getPageData', () => {
     document.head.querySelector('meta[property="og:title"]')?.remove()
     expect(getPageData().title).toBe('Grid tricks | CSS Weekly')
   })
+
+  it('uses <main> on pages with many articles, like a news front page', () => {
+    document.body.innerHTML = `
+      <nav>Menu</nav>
+      <main><article><p>First story</p></article><article><p>Second story</p></article></main>
+    `
+    const data = getPageData()
+    expect(data.text).toContain('First story')
+    expect(data.text).toContain('Second story')
+  })
+
+  it('reads text selected in a text box, but not in a password field', () => {
+    document.body.innerHTML = `<textarea>notes about Web Design here</textarea><input type="password" value="secret words">`
+    const box = document.querySelector('textarea')
+    const password = document.querySelector('input')
+    if (!box || !password) throw new Error('missing fields')
+    window.getSelection()?.removeAllRanges()
+
+    box.focus()
+    box.setSelectionRange(12, 22)
+    expect(getPageData().selection).toBe('Web Design')
+
+    password.focus()
+    password.setSelectionRange(0, 6)
+    expect(getPageData().selection).toBe('')
+  })
 })

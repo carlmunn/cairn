@@ -23,9 +23,18 @@ export async function loadSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...(settings as Partial<Settings> | undefined) }
 }
 
-export async function saveSettings(changes: Partial<Settings>): Promise<void> {
-  const current = await loadSettings()
-  await chrome.storage.local.set({ settings: { ...current, ...changes } })
+// One save at a time: two quick changes would otherwise both read the old settings,
+// and the second save would undo the first
+//
+let saving: Promise<unknown> = Promise.resolve()
+
+export function saveSettings(changes: Partial<Settings>): Promise<void> {
+  const save = saving.then(async () => {
+    const current = await loadSettings()
+    await chrome.storage.local.set({ settings: { ...current, ...changes } })
+  })
+  saving = save.catch(() => undefined)
+  return save
 }
 
 async function loadTagCounts(): Promise<KnownTags> {
@@ -84,6 +93,8 @@ export function historyKey(url: string): string {
 }
 
 export async function lastCopied(url: string): Promise<Date | undefined> {
+  if (!url) return undefined
+
   const history = await loadHistory()
   const when = history[historyKey(url)] ?? history[url]
   return when ? new Date(when) : undefined
@@ -92,6 +103,8 @@ export async function lastCopied(url: string): Promise<Date | undefined> {
 // Oldest dropped past 2000 links. Entries saved before historyKey() used the full URL
 //
 export async function recordCopy(url: string): Promise<void> {
+  if (!url) return
+
   const history = await loadHistory()
   const key = historyKey(url)
   delete history[url]

@@ -28,8 +28,9 @@ export default defineManifest({
   },
   // activeTab + scripting: read the page you're on, only when you open the popup
   // storage: settings and tag counts
+  // (No clipboardWrite: the popup copies with navigator.clipboard after a click or key)
   //
-  permissions: ['activeTab', 'scripting', 'storage', 'clipboardWrite'],
+  permissions: ['activeTab', 'scripting', 'storage'],
   commands: {
     _execute_action: {
       suggested_key: { default: 'Alt+Shift+R', mac: 'Alt+Shift+R' },

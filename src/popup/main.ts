@@ -55,6 +55,7 @@ const ui = {
   descriptionHintLabel: byId<HTMLSpanElement>('descriptionHintLabel'),
   descriptionHintButton: byId<HTMLButtonElement>('descriptionHintButton'),
   removed: byId<HTMLElement>('removed'),
+  pageNote: byId<HTMLElement>('pageNote'),
   seen: byId<HTMLElement>('seen'),
   preview: byId<HTMLPreElement>('preview'),
   tagsFirst: byId<HTMLInputElement>('tagsFirst'),
@@ -83,6 +84,18 @@ interface State {
 }
 
 let state: State | undefined
+
+let slowTimer: ReturnType<typeof setTimeout> | undefined
+
+// While the AI works: "AI… (safe to close)", then "… · still working" after 8s
+//
+function setAiBusy(message: string): void {
+  setStatus(message)
+  clearTimeout(slowTimer)
+  slowTimer = setTimeout(() => {
+    if (ui.status.textContent === message) setStatus(`${message} · still working`)
+  }, SLOW_AI_MS)
+}
 
 function setStatus(message: string, tone: '' | 'ok' | 'warn' = ''): void {
   ui.status.textContent = message
@@ -377,19 +390,29 @@ function finishJob(job: AiJob): void {
   showAiError(job.error ?? 'Unknown error')
 }
 
+// One AI run at a time, even if the AI checkbox is turned off and on quickly
+//
+let aiRun: Promise<void> | undefined
+
+function runAi(): Promise<void> {
+  aiRun ??= runAiOnce().finally(() => {
+    aiRun = undefined
+  })
+  return aiRun
+}
+
 // Background first: it keeps going if the popup closes, and the icon badge says when
 // it's ready. Falls back to running here if the background can't reach the Prompt API
 //
-async function runAi(): Promise<void> {
+async function runAiOnce(): Promise<void> {
   if (!state || !ui.aiEnabled.checked) return
   const { tabId, url } = state
 
-  const slow = setTimeout(() => setStatus('AI… still working'), SLOW_AI_MS)
   try {
     const earlier = tabId === undefined ? undefined : reusableJob(await getJob(tabId), url, Date.now())
     if (tabId !== undefined && earlier) {
       logInfo(`AI job from earlier: ${earlier.status}`)
-      setStatus(earlier.status === 'running' ? 'AI… (running in background)' : 'AI…')
+      setAiBusy(earlier.status === 'running' ? 'AI… (running in background)' : 'AI…')
       return finishJob(earlier.status === 'running' ? await waitForJob(tabId, earlier) : earlier)
     }
 
@@ -405,7 +428,7 @@ async function runAi(): Promise<void> {
   } catch (error) {
     showAiError(describeError(error))
   } finally {
-    clearTimeout(slow)
+    clearTimeout(slowTimer)
   }
 }
 
@@ -424,7 +447,7 @@ async function forgetOtherPage(tabId: number, url: string): Promise<void> {
 async function runInBackground(tabId: number): Promise<void> {
   if (!state) return
 
-  setStatus('AI… (safe to close)')
+  setAiBusy('AI… (safe to close)')
   const request: AiJobRequest = {
     type: 'cairn:ai',
     tabId,
@@ -439,7 +462,7 @@ async function runInBackground(tabId: number): Promise<void> {
 async function runInPopup(): Promise<void> {
   if (!state) return
 
-  setStatus('AI…')
+  setAiBusy('AI…')
   logWarn('Running AI in the popup: it stops if the popup closes')
   applySuggestion(await suggestWithAi(state.page, state.fullTitle, mostUsed(state.known)), 'popup')
 }
@@ -649,7 +672,7 @@ async function start(): Promise<void> {
 
   render()
   ui.copy.focus()
-  if (!scripted) setStatus("Can't read this page, using tab title", 'warn')
+  if (!scripted) ui.pageNote.textContent = "Can't read this page, using the tab title"
 
   if (tab.id !== undefined) await forgetOtherPage(tab.id, cleaned.url)
   await Promise.all([showSeen(cleaned.url), runAi()])

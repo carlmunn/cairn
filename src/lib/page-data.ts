@@ -27,7 +27,23 @@ export function getPageData(): PageData {
     if (match?.[1]) codeLangs.add(match[1].toLowerCase())
   })
 
-  const main = document.querySelector('article, main, [role="main"]') ?? document.body
+  // The page's main content. An <article> only when there's one: a news front page
+  // has dozens, and the first is a single small card
+  //
+  const articles = document.querySelectorAll('article')
+  const main =
+    document.querySelector('main, [role="main"]') ?? (articles.length === 1 ? articles[0] : null) ?? document.body
+
+  // Selected text, including inside a text box (not password fields)
+  //
+  const field = document.activeElement
+  const fieldSelection =
+    (field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && /^(?:text|search|url|email)$/.test(field.type))) &&
+    field.selectionStart !== null &&
+    field.selectionEnd !== null
+      ? field.value.slice(field.selectionStart, field.selectionEnd)
+      : ''
+  const selection = window.getSelection()?.toString() || fieldSelection
 
   return {
     url: location.href,
@@ -46,7 +62,7 @@ export function getPageData(): PageData {
     codeLangs: [...codeLangs],
     text: main ? textOf(main).slice(0, 4000) : '',
     lang: document.documentElement.lang || '',
-    selection: (window.getSelection()?.toString() ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    selection: selection.replace(/\s+/g, ' ').trim().slice(0, 200),
   }
 }
 
