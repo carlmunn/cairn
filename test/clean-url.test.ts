@@ -68,3 +68,23 @@ describe('cleanUrl', () => {
     expect(cleanUrl('not a url').url).toBe('not a url')
   })
 })
+
+describe('more sites', () => {
+  it('cleans any Amazon site', () => {
+    expect(cleanUrl('https://www.amazon.ca/dp/B01/ref=sr_1?tag=x&ref_=y').url).toBe('https://www.amazon.ca/dp/B01')
+    expect(cleanUrl('https://www.amazon.co.jp/dp/B02?th=1&psc=1&ref_=z').url).toBe('https://www.amazon.co.jp/dp/B02?th=1&psc=1')
+  })
+
+  it('removes Medium, Reddit, Facebook and Google tracking', () => {
+    expect(cleanUrl('https://medium.com/p/abc?source=rss----1').url).toBe('https://medium.com/p/abc')
+    expect(cleanUrl('https://www.reddit.com/r/x/comments/1/t/?share_id=ab&rdt=123').url).toBe('https://www.reddit.com/r/x/comments/1/t/')
+    expect(cleanUrl('https://www.facebook.com/p/1?mibextid=xyz&__cft__[0]=a&__tn__=R').url).toBe('https://www.facebook.com/p/1')
+    expect(cleanUrl('https://www.google.co.uk/search?q=roam&sca_esv=1&ei=x&ved=y&oq=roam&sourceid=chrome&ie=UTF-8').url).toBe(
+      'https://www.google.co.uk/search?q=roam',
+    )
+  })
+
+  it('leaves the same names alone on other sites', () => {
+    expect(cleanUrl('https://example.com/a?source=x&sa=1&tag=y').url).toBe('https://example.com/a?source=x&sa=1&tag=y')
+  })
+})

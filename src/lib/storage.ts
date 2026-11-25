@@ -72,17 +72,31 @@ async function loadHistory(): Promise<CopyHistory> {
   return (copyHistory as CopyHistory | undefined) ?? {}
 }
 
+// The same page with or without www., a trailing / or https counts as one link
+//
+export function historyKey(url: string): string {
+  try {
+    const { hostname, pathname, search, hash } = new URL(url)
+    return `${hostname.replace(/^www\./, '')}${pathname.replace(/\/+$/, '')}${search}${hash}`
+  } catch {
+    return url
+  }
+}
+
 export async function lastCopied(url: string): Promise<Date | undefined> {
-  const when = (await loadHistory())[url]
+  const history = await loadHistory()
+  const when = history[historyKey(url)] ?? history[url]
   return when ? new Date(when) : undefined
 }
 
-// Oldest dropped past 2000 links
+// Oldest dropped past 2000 links. Entries saved before historyKey() used the full URL
 //
 export async function recordCopy(url: string): Promise<void> {
   const history = await loadHistory()
+  const key = historyKey(url)
   delete history[url]
-  history[url] = new Date().toISOString()
+  delete history[key]
+  history[key] = new Date().toISOString()
 
   const entries = Object.entries(history)
   const trimmed = Object.fromEntries(entries.slice(Math.max(0, entries.length - MAX_HISTORY)))

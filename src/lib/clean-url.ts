@@ -10,7 +10,7 @@ const TRACKING_PARAMS = new Set([
   's_kwcid', 'ef_id', 'srsltid',
   // Social and share ids
   //
-  'igshid', 'igsh', 'ref_src', 'ref_url', 'rcm', 'trk', 'trackingid',
+  'igshid', 'igsh', 'ref_src', 'ref_url', 'rcm', 'trk', 'trackingid', 'mibextid', '__tn__',
   // Email and marketing tools
   //
   'mc_cid', 'mc_eid', 'mkt_tok', '_hsenc', '_hsmi', 'hsctatracking', '_kx',
@@ -20,15 +20,38 @@ const TRACKING_PARAMS = new Set([
   '_ga', '_gl', 'spm', 'scm', 'cmpid', 'ocid', 'cvid', 'at_medium', 'at_campaign', 'at_format', 'at_bbc_team',
 ])
 
-const TRACKING_PREFIXES = ['utm_', 'oly_', 'vero_', 'pk_', 'mtm_', 'hsa_', '__hs', 'at_custom', 'at_link', 'at_ptr']
+const TRACKING_PREFIXES = ['utm_', 'oly_', 'vero_', 'pk_', 'mtm_', 'hsa_', '__hs', '__cft__', 'at_custom', 'at_link', 'at_ptr']
+
+function hostMatches(host: string, domains: string[]): boolean {
+  return domains.some((domain) => host === domain || host.endsWith(`.${domain}`))
+}
+
+const onHosts =
+  (...domains: string[]) =>
+  (host: string): boolean =>
+    hostMatches(host, domains)
+
+// Any country's site: amazon.ca, amazon.co.jp, smile.amazon.com, google.co.nz
+//
+const isAmazon = (host: string): boolean => /(?:^|\.)amazon\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(host)
+const isGoogle = (host: string): boolean => /(?:^|\.)google\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(host)
 
 // Parameters that are only tracking on specific sites
 //
-const SITE_PARAMS: Array<{ hosts: string[]; params: string[] }> = [
-  { hosts: ['youtube.com', 'youtu.be'], params: ['si', 'feature', 'pp', 'ab_channel'] },
-  { hosts: ['spotify.com'], params: ['si', 'context'] },
-  { hosts: ['twitter.com', 'x.com'], params: ['s', 't'] },
-  { hosts: ['amazon.com', 'amazon.co.uk', 'amazon.com.au', 'amazon.de'], params: ['ref', 'ref_', 'pd_rd_w', 'pd_rd_wg', 'pd_rd_r', 'pf_rd_p', 'pf_rd_r', 'content-id', 'linkcode', 'tag'] },
+const SITE_PARAMS: Array<{ match: (host: string) => boolean; params: string[] }> = [
+  { match: onHosts('youtube.com', 'youtu.be'), params: ['si', 'feature', 'pp', 'ab_channel'] },
+  { match: onHosts('spotify.com'), params: ['si', 'context'] },
+  { match: onHosts('twitter.com', 'x.com'), params: ['s', 't'] },
+  { match: onHosts('medium.com'), params: ['source'] },
+  { match: onHosts('reddit.com'), params: ['share_id', 'rdt'] },
+  {
+    match: isAmazon,
+    params: ['ref', 'ref_', 'pd_rd_w', 'pd_rd_wg', 'pd_rd_r', 'pf_rd_p', 'pf_rd_r', 'content-id', 'linkcode', 'tag'],
+  },
+  {
+    match: isGoogle,
+    params: ['ved', 'ei', 'sa', 'usg', 'sca_esv', 'sxsrf', 'gs_lcrp', 'gs_lp', 'sclient', 'sourceid', 'ie', 'oq', 'aqs', 'uact', 'rlz', 'bih', 'biw', 'dpr'],
+  },
 ]
 
 export interface CleanUrlResult {
@@ -36,16 +59,12 @@ export interface CleanUrlResult {
   removed: string[]
 }
 
-function hostMatches(host: string, domains: string[]): boolean {
-  return domains.some((domain) => host === domain || host.endsWith(`.${domain}`))
-}
-
 function isTrackingParam(name: string, host: string): boolean {
   const key = name.toLowerCase()
   if (TRACKING_PARAMS.has(key)) return true
   if (TRACKING_PREFIXES.some((prefix) => key.startsWith(prefix))) return true
 
-  return SITE_PARAMS.some((rule) => hostMatches(host, rule.hosts) && rule.params.includes(key))
+  return SITE_PARAMS.some((rule) => rule.match(host) && rule.params.includes(key))
 }
 
 // Text fragments (#:~:text=...) are added when copying a link to highlighted text
@@ -61,7 +80,7 @@ function cleanHash(hash: string): string {
 // Amazon puts tracking in the path: /dp/B000/ref=sr_1_1
 //
 function cleanPath(pathname: string, host: string): string {
-  if (!host.includes('amazon.')) return pathname
+  if (!isAmazon(host)) return pathname
 
   return pathname.replace(/\/ref=[^/]*$/, '')
 }
