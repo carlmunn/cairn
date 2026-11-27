@@ -1,5 +1,16 @@
 import { aiStatus, downloadModel, suggestWithAi, type AiStatus, type AiSuggestion } from '@/lib/ai'
-import { STALE_MS, clearJob, getJob, jobKey, reusableJob, setBadge, type AiJob, type AiJobRequest } from '@/lib/ai-jobs'
+import {
+  STALE_MS,
+  clearCopied,
+  clearJob,
+  getJob,
+  jobKey,
+  markCopied,
+  reusableJob,
+  setBadge,
+  type AiJob,
+  type AiJobRequest,
+} from '@/lib/ai-jobs'
 import { cleanUrl } from '@/lib/clean-url'
 import { chromeVersion, describeError, formatLog, log, logError, logInfo, logWarn, onLog } from '@/lib/log'
 import { getPageData, pageDataFromTab, type PageData } from '@/lib/page-data'
@@ -241,12 +252,18 @@ function bindHint(hint: Hint): void {
   hint.button.addEventListener('click', () => swapHint(hint))
 }
 
+// "Already copied today at 20:12" / "Already copied on 25 Nov 2026", and the ✓ on the icon
+// for as long as the tab stays on this page
+//
 async function showSeen(url: string): Promise<void> {
   const when = await lastCopied(url)
   if (!when) return
 
+  const time = when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
   const date = when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-  ui.seen.textContent = `Already copied on ${date}`
+  const today = when.toDateString() === new Date().toDateString()
+  ui.seen.textContent = today ? `Already copied today at ${time}` : `Already copied on ${date}`
+  if (state?.tabId !== undefined) await markCopied(state.tabId, url)
 }
 
 // --- Page --------------------------------------------------------------------
@@ -287,7 +304,7 @@ async function copy(): Promise<void> {
   await Promise.all([
     recordTags(currentTags()),
     recordCopy(state.url),
-    state.tabId === undefined ? Promise.resolve() : setBadge(state.tabId, 'clear'),
+    state.tabId === undefined ? Promise.resolve() : markCopied(state.tabId, state.url),
   ])
   setStatus('Copied ✓', 'ok')
   setTimeout(() => window.close(), CLOSE_DELAY_MS)
@@ -440,7 +457,7 @@ async function forgetOtherPage(tabId: number, url: string): Promise<void> {
   if (!job || job.url === url) return
 
   logInfo('Dropping the AI job for the page this tab showed before')
-  await clearJob(tabId)
+  await Promise.all([clearJob(tabId), clearCopied(tabId)])
   await setBadge(tabId, 'clear')
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STALE_MS, reusableJob, runJob, type AiJob, type AiJobRequest, type JobDeps } from '@/lib/ai-jobs'
+import { STALE_MS, badgeToShow, reusableJob, runJob, type AiJob, type AiJobRequest, type JobDeps } from '@/lib/ai-jobs'
 import { logInfo } from '@/lib/log'
 import type { PageData } from '@/lib/page-data'
 
@@ -147,5 +147,19 @@ describe('reusableJob', () => {
     expect(reusableJob({ url, status: 'running', startedAt: 1000 }, url, 1000 + STALE_MS)).toBeUndefined()
     expect(reusableJob({ url, status: 'error', startedAt: 1000 }, url, 2000)).toBeUndefined()
     expect(reusableJob({ url, status: 'done', startedAt: 0 }, 'https://e.com/b', 1)).toBeUndefined()
+  })
+})
+
+describe('badgeToShow', () => {
+  it('keeps the copied ✓ when the AI starts, finishes or fails later', () => {
+    expect(badgeToShow('done', true)).toBeUndefined()
+    expect(badgeToShow('running', true)).toBeUndefined()
+    expect(badgeToShow('error', true)).toBeUndefined()
+  })
+
+  it('shows AI states on pages not copied, and copied/clear always', () => {
+    expect(badgeToShow('done', false)).toBe('done')
+    expect(badgeToShow('copied', false)).toBe('copied')
+    expect(badgeToShow('clear', true)).toBe('clear')
   })
 })

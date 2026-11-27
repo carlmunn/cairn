@@ -1,5 +1,5 @@
 import { aiStatus } from '@/lib/ai'
-import { chromeJobDeps, clearJob, runJob, setBadge, type AiJobRequest } from '@/lib/ai-jobs'
+import { chromeJobDeps, clearCopied, clearJob, runJob, setBadge, type AiJobRequest } from '@/lib/ai-jobs'
 
 // Background service worker: runs the AI for the popup so it isn't lost when the
 // popup closes. The popup reads the result from chrome.storage.session.
@@ -26,13 +26,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true
 })
 
-// New page in the tab: the old result and badge no longer apply
+// New page in the tab: the old result, the copied ✓ and the badge no longer apply.
+// (The popup puts the ✓ back if I've copied the new page before)
 //
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status !== 'loading') return
 
-  void clearJob(tabId)
-  void setBadge(tabId, 'clear')
+  void Promise.all([clearJob(tabId), clearCopied(tabId)]).then(() => setBadge(tabId, 'clear'))
 })
 
-chrome.tabs.onRemoved.addListener((tabId) => void clearJob(tabId))
+chrome.tabs.onRemoved.addListener((tabId) => void Promise.all([clearJob(tabId), clearCopied(tabId)]))

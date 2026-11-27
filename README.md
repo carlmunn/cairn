@@ -32,7 +32,9 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
 - Title: `og:title`, then `twitter:title`, then `<title>`, then host + path (`example.com/docs/setup`). Site names stripped (`| Ars Technica`, `- YouTube`). Cut to 50 chars at a colon or a word, no dangling "to"/"of" or comma (one long word: cut with `…`). Full title one click away
 - Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars. `[[`, `((`, `{{` and `::` are broken up so they don't become Roam links, embeds or attributes. `#hashtags` and `__dunder__` words go in `code`, `**`/`^^`/`~~` markers are removed
 - URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=` on any Amazon site, Medium `source`, Reddit `share_id`, Facebook `mibextid`, Google search `ved`/`ei`/`oq`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
-- "Already copied on …" shows if I've copied the same link before (last 2000 links). `www.`, a trailing `/` and http/https don't count as different
+- After copying, the icon shows a green `✓` (tooltip "already copied this page") until the tab goes to another page. It beats the AI badges: the AI finishing later doesn't hide it
+- "Already copied today at 20:12" / "Already copied on …" shows if I've copied the same link before (last 2000 links), and puts the `✓` back on the icon. `www.`, a trailing `/` and http/https don't count as different
+  - The icon can't show it before I open Cairn on a page: that would need the `tabs` permission (Chrome warns "Read your browsing history")
 - Tags (rules, instant): up to 3, using my tag names (`js` not `javascript`, `mac` not `macos`, `dotnet` for C#)
   - `#youtube` for YouTube links, `#github`, `#wiki`
   - Places and organisations: `#ukraine`, `#russia`, `#uk`, `#nz`, `#apple`...
@@ -52,8 +54,8 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
   - AI title (shortened like any title) replaces a title that had to be cut, unless I've edited it
   - "Download AI model" link shows if the model isn't on the machine yet
   - Runs in the background service worker, so it keeps going if the popup closes (switching tabs, clicking away). Status says "AI… (safe to close)"
-  - Icon badge for the tab: `…` working, `✓` ready, `!` failed. Reopen the popup and the result is there, no second model call
-  - Badge clears when I copy; result and badge clear when the tab goes to a new page (also for in-page navigation, like YouTube's next video). A result that finishes after the tab moved on is dropped
+  - Icon badge for the tab: `…` working, blue `AI` ready, `!` failed. Reopen the popup and the result is there, no second model call
+  - Result and badge clear when the tab goes to a new page (also for in-page navigation, like YouTube's next video). A result that finishes after the tab moved on is dropped
   - Model not ready, or a reply with nothing usable: `!` and "AI failed: …", not an empty `✓`
   - A job still "running" after 90s was lost (Chrome stopped the worker): reopening the popup runs it again
   - Falls back to running in the popup if the background can't reach the Prompt API (then closing the popup stops it)

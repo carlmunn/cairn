@@ -31,13 +31,24 @@ export interface AiJob {
 
 export const jobKey = (tabId: number): string => `aiJob:${tabId}`
 
-// What the badge says for each state. Empty clears it
+export type BadgeState = AiJobStatus | 'copied' | 'clear'
+
+// What the icon shows for each state: badge text, colour and the tooltip.
+// Empty text clears the badge. Clear goes back to the manifest's default_title
 //
-export const BADGE: Record<AiJobStatus | 'clear', { text: string; color: string }> = {
-  running: { text: '…', color: '#6b7785' },
-  done: { text: '✓', color: '#1f8a4c' },
-  error: { text: '!', color: '#c0392b' },
-  clear: { text: '', color: '#6b7785' },
+export const BADGE: Record<BadgeState, { text: string; color: string; title: string }> = {
+  running: { text: '…', color: '#6b7785', title: 'Cairn: AI working' },
+  done: { text: 'AI', color: '#2563eb', title: 'Cairn: AI suggestion ready' },
+  error: { text: '!', color: '#c0392b', title: 'Cairn: AI failed, open for details' },
+  copied: { text: '✓', color: '#1f8a4c', title: 'Cairn: already copied this page' },
+  clear: { text: '', color: '#6b7785', title: 'Cairn: copy for Roam' },
+}
+
+// "Copied" wins over the AI states: the AI finishing later shouldn't hide that I've
+// already copied this page
+//
+export function badgeToShow(state: BadgeState, copied: boolean): BadgeState | undefined {
+  return copied && (state === 'running' || state === 'done' || state === 'error') ? undefined : state
 }
 
 // The Chrome APIs used, passed in so the job runner can be tested without Chrome
@@ -45,7 +56,7 @@ export const BADGE: Record<AiJobStatus | 'clear', { text: string; color: string 
 export interface JobDeps {
   getJob: (tabId: number) => Promise<AiJob | undefined>
   setJob: (tabId: number, job: AiJob) => Promise<void>
-  setBadge: (tabId: number, state: AiJobStatus | 'clear') => Promise<void>
+  setBadge: (tabId: number, state: BadgeState) => Promise<void>
   suggest: (page: PageData, title: string, knownTags: string[]) => Promise<AiSuggestion>
   keepAlive: () => () => void
   now: () => number
@@ -122,13 +133,36 @@ export async function clearJob(tabId: number): Promise<void> {
   await chrome.storage.session.remove(jobKey(tabId))
 }
 
-export async function setBadge(tabId: number, state: AiJobStatus | 'clear'): Promise<void> {
-  const { text, color } = BADGE[state]
+// Pages copied in each tab, so the ✓ stays until the tab goes to another page
+//
+export const copiedKey = (tabId: number): string => `copied:${tabId}`
+
+export async function markCopied(tabId: number, url: string): Promise<void> {
+  await chrome.storage.session.set({ [copiedKey(tabId)]: url })
+  await setBadge(tabId, 'copied')
+}
+
+export async function clearCopied(tabId: number): Promise<void> {
+  await chrome.storage.session.remove(copiedKey(tabId))
+}
+
+async function isCopied(tabId: number): Promise<boolean> {
+  const stored = await chrome.storage.session.get(copiedKey(tabId))
+  return Boolean(stored[copiedKey(tabId)])
+}
+
+export async function setBadge(tabId: number, state: BadgeState): Promise<void> {
+  const shown = badgeToShow(state, await isCopied(tabId))
+  if (!shown) return
+
+  const { text, color, title } = BADGE[shown]
   try {
     await chrome.action.setBadgeBackgroundColor({ tabId, color })
     await chrome.action.setBadgeText({ tabId, text })
+    await chrome.action.setTitle({ tabId, title })
   } catch {
     // Tab closed while the AI was running
+    //
   }
 }
 
