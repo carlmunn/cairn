@@ -659,6 +659,7 @@ async function start(): Promise<void> {
     text: page.text.length,
     selection: page.selection.slice(0, 60),
   })
+  if (page.staleHead) logInfo('The page\'s <head> tags were for another page (site changed page without reloading): used the tab title')
   logInfo('URL cleaned:', { removed: cleaned.removed })
   logInfo('Tags:', { auto: tags, candidates: candidates.slice(0, 8), fromSelection })
 

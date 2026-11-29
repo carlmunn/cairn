@@ -30,6 +30,7 @@ Keys in the popup:
 Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 tags per entry, link text short (median 7 chars)
 
 - Title: `og:title`, then `twitter:title`, then `<title>`, then host + path (`example.com/docs/setup`). Site names stripped (`| Ars Technica`, `- YouTube`). Cut to 50 chars at a colon or a word, no dangling "to"/"of" or comma (one long word: cut with `…`). Full title one click away
+- Sites that change page without reloading (YouTube's next video) leave the first page's `og:title`, description and keywords in `<head>`. When the canonical link or `og:url` names another page on the same site, Cairn ignores those and uses the tab title (checked on YouTube, Nov 2026: canonical updates, `og:*` and keywords don't)
 - Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars. `[[`, `((`, `{{` and `::` are broken up so they don't become Roam links, embeds or attributes. `#hashtags` and `__dunder__` words go in `code`, `**`/`^^`/`~~` markers are removed
 - URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=` on any Amazon site, Medium `source`, Reddit `share_id`, Facebook `mibextid`, Google search `ved`/`ei`/`oq`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
 - After copying, the icon shows a green `✓` (tooltip "already copied this page") until the tab goes to another page. It beats the AI badges: the AI finishing later doesn't hide it

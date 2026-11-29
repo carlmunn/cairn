@@ -86,4 +86,58 @@ describe('getPageData', () => {
     password.setSelectionRange(0, 6)
     expect(getPageData().selection).toBe('')
   })
+
+  describe('stale <head> after moving page without a reload (YouTube)', () => {
+    const setUrl = (url: string): void => (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(url)
+    const youtubeHead = (videoId: string, title: string): void => {
+      document.head.innerHTML = `
+        <title>${title} - YouTube</title>
+        <meta property="og:title" content="Elon just got hacked">
+        <meta property="og:url" content="https://www.youtube.com/watch?v=OLD">
+        <meta name="description" content="About the hack">
+        <meta name="keywords" content="meidastouch, politics, usa">
+        <meta property="og:site_name" content="YouTube">
+        <link rel="canonical" href="https://www.youtube.com/watch?v=${videoId}">
+      `
+    }
+
+    it('ignores og:title, description and keywords for another video', () => {
+      setUrl('https://www.youtube.com/watch?v=NEW&t=42')
+      youtubeHead('NEW', 'Compression and intelligence')
+      const data = getPageData()
+      expect(data.staleHead).toBe(true)
+      expect(data.title).toBe('Compression and intelligence - YouTube')
+      expect(data.description).toBe('')
+      expect(data.keywords).toEqual([])
+      expect(data.siteName).toBe('YouTube')
+    })
+
+    it('uses them on the video the page was loaded with', () => {
+      setUrl('https://www.youtube.com/watch?v=OLD&list=abc')
+      youtubeHead('OLD', 'Elon just got hacked')
+      const data = getPageData()
+      expect(data.staleHead).toBe(false)
+      expect(data.title).toBe('Elon just got hacked')
+      expect(data.keywords).toEqual(['meidastouch', 'politics', 'usa'])
+    })
+
+    it("trusts another site's canonical (syndicated articles)", () => {
+      setUrl('https://news.example.com/story/1')
+      document.head.innerHTML = `
+        <title>Story</title>
+        <meta property="og:title" content="The story">
+        <link rel="canonical" href="https://original.example.org/2026/story">
+      `
+      expect(getPageData()).toMatchObject({ staleHead: false, title: 'The story' })
+    })
+
+    it('treats a trailing slash or www. as the same page', () => {
+      setUrl('https://example.com/post')
+      document.head.innerHTML = `
+        <meta property="og:title" content="The post">
+        <meta property="og:url" content="https://www.example.com/post/">
+      `
+      expect(getPageData()).toMatchObject({ staleHead: false, title: 'The post' })
+    })
+  })
 })
