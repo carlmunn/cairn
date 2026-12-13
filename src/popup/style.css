@@ -226,6 +226,14 @@ kbd {
   border-style: dashed;
 }
 
+.recent::before {
+  content: 'Recent';
+  align-self: center;
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 textarea:disabled {
   opacity: 0.5;
 }

@@ -10,12 +10,14 @@ const suggestion = { title: 'Short', description: 'D.', tags: ['css'] }
 function fakeDeps(overrides: Partial<JobDeps> = {}) {
   const jobs = new Map<number, AiJob>()
   const badges: string[] = []
+  const markers: string[] = []
   let alive = 0
   let clock = 1000
   const deps: JobDeps = {
     getJob: async (tabId) => jobs.get(tabId),
     setJob: async (tabId, job) => void jobs.set(tabId, job),
     setBadge: async (_tabId, state) => void badges.push(state),
+    markTab: async (_tabId, state) => void markers.push(state),
     suggest: async () => suggestion,
     keepAlive: () => {
       alive += 1
@@ -24,22 +26,23 @@ function fakeDeps(overrides: Partial<JobDeps> = {}) {
     now: () => (clock += 500),
     ...overrides,
   }
-  return { deps, jobs, badges, isAlive: () => alive > 0 }
+  return { deps, jobs, badges, markers, isAlive: () => alive > 0 }
 }
 
 describe('runJob', () => {
-  it('runs the AI, stores the result for the tab and shows ✓ on the icon', async () => {
-    const { deps, jobs, badges, isAlive } = fakeDeps()
+  it('runs the AI, stores the result for the tab, shows it on the icon and marks the tab', async () => {
+    const { deps, jobs, badges, markers, isAlive } = fakeDeps()
     const job = await runJob(request, deps)
 
     expect(job).toMatchObject({ url: request.url, status: 'done', suggestion })
     expect(jobs.get(7)?.status).toBe('done')
     expect(badges).toEqual(['running', 'done'])
+    expect(markers).toEqual(['done'])
     expect(isAlive()).toBe(false)
   })
 
   it('stores the error and shows ! when the AI fails', async () => {
-    const { deps, jobs, badges, isAlive } = fakeDeps({
+    const { deps, jobs, badges, markers, isAlive } = fakeDeps({
       suggest: async () => {
         throw new DOMException('signal timed out', 'TimeoutError')
       },
@@ -49,6 +52,7 @@ describe('runJob', () => {
     expect(job).toMatchObject({ status: 'error', error: 'TimeoutError: signal timed out' })
     expect(jobs.get(7)?.status).toBe('error')
     expect(badges).toEqual(['running', 'error'])
+    expect(markers).toEqual(['error'])
     expect(isAlive()).toBe(false)
   })
 
@@ -96,7 +100,7 @@ describe('runJob', () => {
 
   it('drops the result if the tab moved to another page while the model worked', async () => {
     const holder: { jobs?: Map<number, AiJob> } = {}
-    const { deps, jobs, badges } = fakeDeps({
+    const { deps, jobs, badges, markers } = fakeDeps({
       suggest: async () => {
         holder.jobs?.delete(7) // tabs.onUpdated cleared it
         holder.jobs?.set(7, { url: 'https://e.com/next', status: 'running', startedAt: 99 })
@@ -108,6 +112,7 @@ describe('runJob', () => {
     expect(job.status).toBe('done')
     expect(jobs.get(7)?.url).toBe('https://e.com/next')
     expect(badges).toEqual(['running'])
+    expect(markers).toEqual([])
   })
 
   it("doesn't store anything if the tab closed while the model worked", async () => {

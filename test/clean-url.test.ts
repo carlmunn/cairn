@@ -28,6 +28,12 @@ describe('cleanUrl', () => {
     expect(cleanUrl('https://example.com/?si=1').url).toBe('https://example.com/?si=1')
   })
 
+  it('removes ref (?ref=sidebar) but keeps it on code hosts, where it names a branch', () => {
+    expect(cleanUrl('https://blog.example.com/post?id=3&ref=sidebar').url).toBe('https://blog.example.com/post?id=3')
+    expect(cleanUrl('https://github.com/o/r/blob/x.md?ref=main').url).toBe('https://github.com/o/r/blob/x.md?ref=main')
+    expect(cleanUrl('https://gitlab.com/o/r/-/tree/x?ref=v1').url).toBe('https://gitlab.com/o/r/-/tree/x?ref=v1')
+  })
+
   it('removes text fragments but keeps normal anchors', () => {
     expect(cleanUrl('https://example.com/doc#:~:text=hello').url).toBe('https://example.com/doc')
     expect(cleanUrl('https://example.com/doc#intro:~:text=hello').url).toBe('https://example.com/doc#intro')

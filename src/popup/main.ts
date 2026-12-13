@@ -18,6 +18,7 @@ import { buildRoamString } from '@/lib/roam'
 import {
   knownTags,
   lastCopied,
+  loadRecentTags,
   loadSettings,
   mostUsed,
   recordCopy,
@@ -40,6 +41,7 @@ import {
   uniqueTags,
   type KnownTags,
 } from '@/lib/tags'
+import { unmarkTab } from '@/lib/tab-marker'
 import { MAX_TITLE, fullTitle, shortenTitle } from '@/lib/title'
 
 const CLOSE_DELAY_MS = 350
@@ -61,6 +63,7 @@ const ui = {
   completions: byId<HTMLDivElement>('completions'),
   suggestions: byId<HTMLDivElement>('suggestions'),
   workflow: byId<HTMLDivElement>('workflow'),
+  recent: byId<HTMLDivElement>('recent'),
   description: byId<HTMLTextAreaElement>('description'),
   descriptionHint: byId<HTMLDivElement>('descriptionHint'),
   descriptionHintLabel: byId<HTMLSpanElement>('descriptionHintLabel'),
@@ -88,6 +91,7 @@ interface State {
   ruleSuggestions: string[]
   selectedTag: string | undefined
   aiTags: string[]
+  recentTags: string[]
   completions: string[]
   titleEdited: boolean
   descriptionEdited: boolean
@@ -146,6 +150,20 @@ function toggleTag(tag: string): void {
   render()
 }
 
+// Recent tags, minus the workflow ones (they have their own chips)
+//
+function recentTags(): string[] {
+  const workflow = new Set(WORKFLOW_TAGS.map(tagKey))
+  return (state?.recentTags ?? []).filter((tag) => !workflow.has(tagKey(tag)))
+}
+
+// Alt+R: the most recent tag not in the field yet. Again for the one before it
+//
+function addNextRecent(): void {
+  const next = recentTags().find((tag) => !hasTag(tag))
+  if (next) toggleTag(next)
+}
+
 // --- Autocomplete in the tags field ---------------------------------------
 //
 
@@ -192,6 +210,8 @@ function renderChips(): void {
   const aiKeys = new Set(state.aiTags.map(tagKey))
   const fromSelection = state.selectedTag && ui.selectionTag.checked ? [state.selectedTag] : []
   const suggestions = uniqueTags([...fromSelection, ...state.aiTags, ...state.ruleSuggestions]).slice(0, MAX_SUGGESTIONS)
+  const shown = new Set(suggestions.map(tagKey))
+  const recent = recentTags().filter((tag) => !shown.has(tagKey(tag)))
 
   ui.completions.replaceChildren(
     ...state.completions.map((tag) => chip(tag, { onClick: () => acceptCompletion(tag) })),
@@ -205,6 +225,9 @@ function renderChips(): void {
     ...WORKFLOW_TAGS.map((tag, i) =>
       chip(tag, { pressed: hasTag(tag), shortcut: `Alt+${i + 1}`, onClick: () => toggleTag(tag) }),
     ),
+  )
+  ui.recent.replaceChildren(
+    ...recent.map((tag) => chip(tag, { pressed: hasTag(tag), shortcut: 'Alt+R adds the next one', onClick: () => toggleTag(tag) })),
   )
 }
 
@@ -502,7 +525,7 @@ async function onDownloadClick(): Promise<void> {
 //
 // Enter copies (Shift+Enter: new line in the description, Cmd/Ctrl+Enter copies from there)
 // Tab in the tags field takes the first matching tag
-// Alt+1/2/3 toggle the workflow tags
+// Alt+1/2/3 toggle the workflow tags, Alt+R adds the most recent tag
 // Esc closes
 //
 
@@ -514,6 +537,13 @@ function onKeyDown(event: KeyboardEvent): void {
   if (workflowTag) {
     event.preventDefault()
     return toggleTag(workflowTag)
+  }
+
+  // event.code: Alt+R types ® on a Mac
+  //
+  if (event.altKey && event.code === 'KeyR') {
+    event.preventDefault()
+    return addNextRecent()
   }
 
   const firstCompletion = state?.completions[0]
@@ -642,7 +672,12 @@ async function start(): Promise<void> {
   const tab = await activeTab()
   if (!tab) return setStatus('No active tab', 'warn')
 
-  const [{ page, scripted }, settings, known] = await Promise.all([readPage(tab), loadSettings(), knownTags()])
+  const [{ page, scripted }, settings, known, recent] = await Promise.all([
+    readPage(tab),
+    loadSettings(),
+    knownTags(),
+    loadRecentTags(),
+  ])
   const cleaned = cleanUrl(page.url || tab.url || '')
   const candidates = tagCandidates(page, cleaned.url, known)
   const fromSelection = selectionTag(page.selection, known)
@@ -672,6 +707,7 @@ async function start(): Promise<void> {
     ruleSuggestions: candidates.map((candidate) => candidate.tag),
     selectedTag: fromSelection,
     aiTags: [],
+    recentTags: recent,
     completions: [],
     titleEdited: false,
     descriptionEdited: false,
@@ -692,7 +728,7 @@ async function start(): Promise<void> {
   ui.copy.focus()
   if (!scripted) ui.pageNote.textContent = "Can't read this page, using the tab title"
 
-  if (tab.id !== undefined) await forgetOtherPage(tab.id, cleaned.url)
+  if (tab.id !== undefined) await Promise.all([forgetOtherPage(tab.id, cleaned.url), unmarkTab(tab.id)])
   await Promise.all([showSeen(cleaned.url), runAi()])
 }
 

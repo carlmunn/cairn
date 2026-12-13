@@ -1,6 +1,7 @@
 import { suggestWithAi, type AiSuggestion } from '@/lib/ai'
 import { describeError, logError, logInfo, logMark, logSince, type LogLine } from '@/lib/log'
 import type { PageData } from '@/lib/page-data'
+import { markTab, type MarkerState } from '@/lib/tab-marker'
 
 // AI runs in the background service worker so it carries on when the popup closes.
 // One job per tab, kept in chrome.storage.session; the icon badge shows its state.
@@ -57,6 +58,7 @@ export interface JobDeps {
   getJob: (tabId: number) => Promise<AiJob | undefined>
   setJob: (tabId: number, job: AiJob) => Promise<void>
   setBadge: (tabId: number, state: BadgeState) => Promise<void>
+  markTab: (tabId: number, state: MarkerState) => Promise<void>
   suggest: (page: PageData, title: string, knownTags: string[]) => Promise<AiSuggestion>
   keepAlive: () => () => void
   now: () => number
@@ -99,6 +101,9 @@ export async function runJob(request: AiJobRequest, deps: JobDeps): Promise<AiJo
       logInfo(`AI job for tab ${request.tabId} dropped: the tab moved on or closed`)
       return final
     }
+    // ✨ / ⚠️ in the tab's title, if I'm looking at another tab
+    //
+    await deps.markTab(request.tabId, final.status === 'done' ? 'done' : 'error')
     await deps.setJob(request.tabId, final)
     await deps.setBadge(request.tabId, final.status)
     return final
@@ -178,6 +183,7 @@ export const chromeJobDeps: JobDeps = {
   getJob,
   setJob,
   setBadge,
+  markTab,
   suggest: suggestWithAi,
   keepAlive,
   now: () => Date.now(),

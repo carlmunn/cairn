@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { historyKey, lastCopied, loadSettings, recordCopy, saveSettings } from '@/lib/storage'
+import {
+  MAX_RECENT,
+  historyKey,
+  lastCopied,
+  loadRecentTags,
+  loadSettings,
+  recordCopy,
+  recordTags,
+  saveSettings,
+  updateRecent,
+} from '@/lib/storage'
 
 // chrome.storage.local, in memory
 //
@@ -52,5 +62,22 @@ describe('settings', () => {
   it('keeps both of two quick changes', async () => {
     await Promise.all([saveSettings({ tagsFirst: false }), saveSettings({ aiEnabled: false })])
     expect(await loadSettings()).toMatchObject({ tagsFirst: false, aiEnabled: false })
+  })
+})
+
+describe('recent tags', () => {
+  beforeEach(() => {
+    fakeChrome()
+  })
+
+  it('keeps the last copy first and moves a reused tag to the front', async () => {
+    await recordTags(['css', 'grid'])
+    await recordTags(['ukraine', 'CSS'])
+    expect(await loadRecentTags()).toEqual(['ukraine', 'CSS', 'grid'])
+  })
+
+  it(`keeps at most ${MAX_RECENT}`, () => {
+    const many = Array.from({ length: 12 }, (_, i) => `t${i}`)
+    expect(updateRecent([], many)).toHaveLength(MAX_RECENT)
   })
 })

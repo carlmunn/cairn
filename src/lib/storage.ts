@@ -61,12 +61,26 @@ export function mostUsed(known: KnownTags): string[] {
     .map(([tag]) => tag)
 }
 
+// Last tags I copied with, newest first, so going over a subject I can pick the same tag again
+//
+export const MAX_RECENT = 8
+
+export function updateRecent(recent: string[], tags: string[]): string[] {
+  const used = new Set(tags.map((tag) => tag.toLowerCase()))
+  return [...tags, ...recent.filter((tag) => !used.has(tag.toLowerCase()))].slice(0, MAX_RECENT)
+}
+
+export async function loadRecentTags(): Promise<string[]> {
+  const { recentTags } = await chrome.storage.local.get('recentTags')
+  return (recentTags as string[] | undefined) ?? []
+}
+
 export async function recordTags(tags: string[]): Promise<void> {
-  const counts = await loadTagCounts()
+  const [counts, recent] = await Promise.all([loadTagCounts(), loadRecentTags()])
   tags.forEach((tag) => {
     counts[tag] = (counts[tag] ?? 0) + 1
   })
-  await chrome.storage.local.set({ tagCounts: counts })
+  await chrome.storage.local.set({ tagCounts: counts, recentTags: updateRecent(recent, tags) })
 }
 
 // Links I've copied before, so Cairn can say "copied on 20 Nov" and I don't add it twice

@@ -23,6 +23,7 @@ Keys in the popup:
 - `Enter` copies and closes
 - Tags field: commas or `#tags` with spaces (`css, web design` or `#css #grid`). `Tab` takes the first matching tag
 - `Alt+1` / `Alt+2` / `Alt+3` toggle `#interesting` / `#investigate` / `#notRead`
+- `Alt+R` adds the most recent tag not already in the field. Again for the one before it
 - `Shift+Enter` new line in the description, `Cmd+Enter` copies from there
 - `Esc` closes
 
@@ -32,7 +33,7 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
 - Title: `og:title`, then `twitter:title`, then `<title>`, then host + path (`example.com/docs/setup`). Site names stripped (`| Ars Technica`, `- YouTube`). Cut to 50 chars at a colon or a word, no dangling "to"/"of" or comma (one long word: cut with `…`). Full title one click away
 - Sites that change page without reloading (YouTube's next video) leave the first page's `og:title`, description and keywords in `<head>`. When the canonical link or `og:url` names another page on the same site, Cairn ignores those and uses the tab title (checked on YouTube, Nov 2026: canonical updates, `og:*` and keywords don't)
 - Description: meta description, then `og:description`, then `twitter:description`. Cut at 300 chars. `[[`, `((`, `{{` and `::` are broken up so they don't become Roam links, embeds or attributes. `#hashtags` and `__dunder__` words go in `code`, `**`/`^^`/`~~` markers are removed
-- URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=` on any Amazon site, Medium `source`, Reddit `share_id`, Facebook `mibextid`, Google search `ved`/`ei`/`oq`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
+- URL: tracking removed (`utm_*`, `fbclid`, `gclid`, BBC `at_*`, Mailchimp/HubSpot ids, YouTube `si`, Amazon `/ref=` on any Amazon site, Medium `source`, Reddit `share_id`, Facebook `mibextid`, `ref` (`?ref=sidebar`; kept on GitHub, GitLab, Bitbucket, Codeberg and sourcehut, where it's a branch), Google search `ved`/`ei`/`oq`, `#:~:text=` fragments). Everything else in the URL is left exactly as it was. Popup shows what was removed
 - After copying, the icon shows a green `✓` (tooltip "already copied this page") until the tab goes to another page. It beats the AI badges: the AI finishing later doesn't hide it
 - "Already copied today at 20:12" / "Already copied on …" shows if I've copied the same link before (last 2000 links), and puts the `✓` back on the icon. `www.`, a trailing `/` and http/https don't count as different
   - The icon can't show it before I open Cairn on a page: that would need the `tabs` permission (Chrome warns "Read your browsing history")
@@ -48,6 +49,7 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
   - Meta keywords and AI tags use my spelling: `JavaScript` → `#js`, `macOS` → `#mac` (`SYNONYMS`)
 - Selection as tag (toggle, on by default): select 1 to 3 words on the page before opening Cairn and they become the first tag, in my format (`Web Design` → `#webDesign`, `Ukraine's` → `#ukraine`, `C#` → `#[[c#]]`). More than 3 words is ignored. Works for text selected in a text box too (not password fields). Not inside iframes
 - Workflow chips: `#interesting`, `#investigate`, `#notRead`. Never picked automatically
+- Recent chips: the last 8 tags I copied with, newest first, minus ones already in the suggestions. Click to add or remove, `Alt+R` for the next one
 - AI (optional): Gemini Nano through Chrome's Prompt API, JSON output in English. German, Spanish, French and Japanese pages are declared as input languages
   - Suggests a short title, a one-sentence description and up to 3 tags. Gets my 80 most used tags so it reuses them
   - AI description is used unless I've edited the description; the page's own is one click away ("Page:")
@@ -56,6 +58,7 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
   - "Download AI model" link shows if the model isn't on the machine yet
   - Runs in the background service worker, so it keeps going if the popup closes (switching tabs, clicking away). Status says "AI… (safe to close)"
   - Icon badge for the tab: `…` working, blue `AI` ready, `!` failed. Reopen the popup and the result is there, no second model call
+  - If I've switched to another tab, the page title gets `✨` (ready) or `⚠️` (failed) in front, so it shows in the tab strip. Goes when I go back to the tab or open Cairn, or the page changes. Stays on if the site rewrites its title. Not on pages Cairn can't script (`chrome://`)
   - Result and badge clear when the tab goes to a new page (also for in-page navigation, like YouTube's next video). A result that finishes after the tab moved on is dropped
   - Model not ready, or a reply with nothing usable: `!` and "AI failed: …", not an empty `✓`
   - A job still "running" after 90s was lost (Chrome stopped the worker): reopening the popup runs it again

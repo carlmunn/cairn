@@ -10,7 +10,7 @@ const TRACKING_PARAMS = new Set([
   's_kwcid', 'ef_id', 'srsltid',
   // Social and share ids
   //
-  'igshid', 'igsh', 'ref_src', 'ref_url', 'rcm', 'trk', 'trackingid', 'mibextid', '__tn__',
+  'igshid', 'igsh', 'ref', 'ref_src', 'ref_url', 'rcm', 'trk', 'trackingid', 'mibextid', '__tn__',
   // Email and marketing tools
   //
   'mc_cid', 'mc_eid', 'mkt_tok', '_hsenc', '_hsmi', 'hsctatracking', '_kx',
@@ -46,11 +46,21 @@ const SITE_PARAMS: Array<{ match: (host: string) => boolean; params: string[] }>
   { match: onHosts('reddit.com'), params: ['share_id', 'rdt'] },
   {
     match: isAmazon,
-    params: ['ref', 'ref_', 'pd_rd_w', 'pd_rd_wg', 'pd_rd_r', 'pf_rd_p', 'pf_rd_r', 'content-id', 'linkcode', 'tag'],
+    params: ['ref_', 'pd_rd_w', 'pd_rd_wg', 'pd_rd_r', 'pf_rd_p', 'pf_rd_r', 'content-id', 'linkcode', 'tag'],
   },
   {
     match: isGoogle,
     params: ['ved', 'ei', 'sa', 'usg', 'sca_esv', 'sxsrf', 'gs_lcrp', 'gs_lp', 'sclient', 'sourceid', 'ie', 'oq', 'aqs', 'uact', 'rlz', 'bih', 'biw', 'dpr'],
+  },
+]
+
+// Where these parameters are part of the link, not tracking.
+// ref on code hosts is a branch or tag: github.com/o/r/blob/x?ref=main
+//
+const KEPT_PARAMS: Array<{ match: (host: string) => boolean; params: string[] }> = [
+  {
+    match: onHosts('github.com', 'githubusercontent.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org', 'sr.ht'),
+    params: ['ref'],
   },
 ]
 
@@ -61,6 +71,7 @@ export interface CleanUrlResult {
 
 function isTrackingParam(name: string, host: string): boolean {
   const key = name.toLowerCase()
+  if (KEPT_PARAMS.some((rule) => rule.match(host) && rule.params.includes(key))) return false
   if (TRACKING_PARAMS.has(key)) return true
   if (TRACKING_PREFIXES.some((prefix) => key.startsWith(prefix))) return true
 
