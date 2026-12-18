@@ -1,5 +1,6 @@
 import { aiStatus } from '@/lib/ai'
 import { chromeJobDeps, clearCopied, clearJob, runJob, setBadge, type AiJobRequest } from '@/lib/ai-jobs'
+import { clearDraft } from '@/lib/draft'
 import { forgetMarker, unmarkTab } from '@/lib/tab-marker'
 
 // Background service worker: runs the AI for the popup so it isn't lost when the
@@ -27,17 +28,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true
 })
 
-// New page in the tab: the old result, the copied ✓ and the badge no longer apply.
-// (The popup puts the ✓ back if I've copied the new page before)
+// New page in the tab: the old result, my popup edits, the copied ✓ and the badge no
+// longer apply. (The popup puts the ✓ back if I've copied the new page before)
 //
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status !== 'loading') return
 
-  void Promise.all([clearJob(tabId), clearCopied(tabId), forgetMarker(tabId)]).then(() => setBadge(tabId, 'clear'))
+  void Promise.all([clearJob(tabId), clearDraft(tabId), clearCopied(tabId), forgetMarker(tabId)]).then(() =>
+    setBadge(tabId, 'clear'),
+  )
 })
 
 chrome.tabs.onRemoved.addListener(
-  (tabId) => void Promise.all([clearJob(tabId), clearCopied(tabId), forgetMarker(tabId)]),
+  (tabId) => void Promise.all([clearJob(tabId), clearDraft(tabId), clearCopied(tabId), forgetMarker(tabId)]),
 )
 
 // Back on a tab with ✨ / ⚠️ in its title: I've seen it, the badge carries on from here

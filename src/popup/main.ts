@@ -12,6 +12,7 @@ import {
   type AiJobRequest,
 } from '@/lib/ai-jobs'
 import { cleanUrl } from '@/lib/clean-url'
+import { clearDraft, getDraft, saveDraft, type Draft } from '@/lib/draft'
 import { chromeVersion, describeError, formatLog, log, logError, logInfo, logWarn, onLog } from '@/lib/log'
 import { getPageData, pageDataFromTab, type PageData } from '@/lib/page-data'
 import { buildRoamString } from '@/lib/roam'
@@ -144,10 +145,55 @@ function roamString(): string {
   )
 }
 
+// Clicking a chip is editing the tags too: if I remove every suggested tag, the AI
+// mustn't fill the field again when it finishes
+//
 function toggleTag(tag: string): void {
   const current = currentTags()
   setTags(hasTag(tag) ? current.filter((existing) => tagKey(existing) !== tagKey(tag)) : [...current, tag])
+  markEdited('tags')
+}
+
+// --- My edits, kept for the tab until I copy (see draft.ts) -----------------------
+//
+
+type Edited = 'tags' | 'title' | 'description'
+
+function markEdited(field: Edited): void {
+  if (state) state[`${field}Edited`] = true
+  void storeDraft()
   render()
+}
+
+async function storeDraft(): Promise<void> {
+  if (state?.tabId === undefined) return
+
+  const draft: Draft = { url: state.url }
+  if (state.tagsEdited) draft.tags = ui.tags.value
+  if (state.titleEdited) draft.title = ui.title.value
+  if (state.descriptionEdited) draft.description = ui.description.value
+  await saveDraft(state.tabId, draft)
+}
+
+// Put back what I'd edited before the popup closed. Edited fields keep their flags,
+// so the AI won't overwrite them when it finishes
+//
+function restoreDraft(draft: Draft): void {
+  if (!state) return
+
+  if (draft.tags !== undefined) {
+    ui.tags.value = draft.tags
+    state.tagsEdited = true
+  }
+  if (draft.title !== undefined) {
+    ui.title.value = draft.title
+    state.titleEdited = true
+  }
+  if (draft.description !== undefined) {
+    ui.description.value = draft.description
+    state.descriptionEdited = true
+  }
+  logInfo('Restored my edits from before:', Object.keys(draft).filter((key) => key !== 'url'))
 }
 
 // Recent tags, minus the workflow ones (they have their own chips)
@@ -179,10 +225,9 @@ function updateCompletions(): void {
 function acceptCompletion(tag: string): void {
   const { done } = splitTyped(ui.tags.value)
   ui.tags.value = `${[...done, normalizeTag(tag)].join(', ')}, `
-  if (state) state.tagsEdited = true
   ui.tags.focus()
   updateCompletions()
-  render()
+  markEdited('tags')
 }
 
 // --- Rendering ---------------------------------------------------------------
@@ -244,14 +289,16 @@ interface Hint {
   label: HTMLSpanElement
   button: HTMLButtonElement
   field: HTMLInputElement | HTMLTextAreaElement
+  edits: Edited
 }
 
-const titleHint: Hint = { box: ui.titleHint, label: ui.titleHintLabel, button: ui.titleHintButton, field: ui.title }
+const titleHint: Hint = { box: ui.titleHint, label: ui.titleHintLabel, button: ui.titleHintButton, field: ui.title, edits: 'title' }
 const descriptionHint: Hint = {
   box: ui.descriptionHint,
   label: ui.descriptionHintLabel,
   button: ui.descriptionHintButton,
   field: ui.description,
+  edits: 'description',
 }
 
 function showHint(hint: Hint, label: string, text: string): void {
@@ -265,7 +312,7 @@ function swapHint(hint: Hint): void {
   const other = hint.button.textContent ?? ''
   showHint(hint, 'Or:', hint.field.value)
   hint.field.value = other
-  render()
+  markEdited(hint.edits)
 }
 
 function bindHint(hint: Hint): void {
@@ -328,6 +375,7 @@ async function copy(): Promise<void> {
     recordTags(currentTags()),
     recordCopy(state.url),
     state.tabId === undefined ? Promise.resolve() : markCopied(state.tabId, state.url),
+    state.tabId === undefined ? Promise.resolve() : clearDraft(state.tabId),
   ])
   setStatus('Copied ✓', 'ok')
   setTimeout(() => window.close(), CLOSE_DELAY_MS)
@@ -605,20 +653,13 @@ function catchEverything(): void {
 }
 
 function bindEvents(): void {
-  ui.title.addEventListener('input', () => {
-    if (state) state.titleEdited = true
-    render()
-  })
+  ui.title.addEventListener('input', () => markEdited('title'))
   bindHint(titleHint)
   bindHint(descriptionHint)
-  ui.description.addEventListener('input', () => {
-    if (state) state.descriptionEdited = true
-    render()
-  })
+  ui.description.addEventListener('input', () => markEdited('description'))
   ui.tags.addEventListener('input', () => {
-    if (state) state.tagsEdited = true
     updateCompletions()
-    render()
+    markEdited('tags')
   })
   ui.tags.addEventListener('focus', () => {
     updateCompletions()
@@ -679,6 +720,7 @@ async function start(): Promise<void> {
     loadRecentTags(),
   ])
   const cleaned = cleanUrl(page.url || tab.url || '')
+  const draft = tab.id === undefined ? undefined : await getDraft(tab.id, cleaned.url)
   const candidates = tagCandidates(page, cleaned.url, known)
   const fromSelection = selectionTag(page.selection, known)
   const ruleTags = autoTags(candidates)
@@ -723,6 +765,7 @@ async function start(): Promise<void> {
   ui.selectionTag.checked = settings.selectionTag
   ui.includeDescription.checked = settings.includeDescription
   ui.aiEnabled.checked = settings.aiEnabled
+  if (draft) restoreDraft(draft)
 
   render()
   ui.copy.focus()
