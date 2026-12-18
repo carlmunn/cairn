@@ -17,11 +17,13 @@ Pasting that into Roam gives a block with the description nested under it (check
   - `dist/`, not `src/` (kept forgetting this with `crxjs-bookmark`)
   - After changes: `pnpm build`, then the reload icon on the extension in `chrome://extensions`. Or `pnpm dev` for hot reload
 - `Alt+Shift+R` (or the toolbar icon) opens the popup. Change the shortcut at `chrome://extensions/shortcuts`
-- The popup shows the text to copy and the tags. Title, description and settings are folded under "Edit title, description and settings". Click a chip to add or remove a tag
+- The popup shows the tags field, then rows of tag chips, then the text to copy. Title, description and settings are folded under "Edit title, description and settings". Click a chip to add or remove a tag
+- Chip rows, each labelled: **Page** (found on the page), **AI** (new tags from the AI), **Recent**, **Flag** (workflow tags). Rows keep their place: the AI row is held open ("thinking…") while the AI works, so nothing moves under the pointer when it finishes
 
 Keys in the popup:
 - `Enter` copies and closes
 - Tags field: commas or `#tags` with spaces (`css, web design` or `#css #grid`). `Tab` takes the first matching tag
+- `1`–`9` toggle the numbered Page and AI chips (the number is on the chip). Not while typing in a field; focus starts on Copy, so they work straight away
 - `Alt+1` / `Alt+2` / `Alt+3` toggle `#interesting` / `#investigate` / `#notRead`
 - `Alt+R` adds the most recent tag not already in the field. Again for the one before it
 - `Shift+Enter` new line in the description, `Cmd+Enter` copies from there
@@ -49,14 +51,15 @@ Based on my Roam notes (export, Nov 2026): tags first in 58% of entries, 1 or 2 
   - Meta keywords and AI tags use my spelling: `JavaScript` → `#js`, `macOS` → `#mac` (`SYNONYMS`)
 - Selection as tag (toggle, on by default): select 1 to 3 words on the page before opening Cairn and they become the first tag, in my format (`Web Design` → `#webDesign`, `Ukraine's` → `#ukraine`, `C#` → `#[[c#]]`). More than 3 words is ignored. Works for text selected in a text box too (not password fields). Not inside iframes
 - Workflow chips: `#interesting`, `#investigate`, `#notRead`. Never picked automatically
-- Recent chips: the last 8 tags I copied with, newest first, minus ones already in the suggestions. Click to add or remove, `Alt+R` for the next one
+- Recent chips: the last 8 tags I copied with, newest first, minus ones already in the Page row. Click to add or remove, `Alt+R` for the next one
 - AI (optional): Gemini Nano through Chrome's Prompt API, JSON output in English. German, Spanish, French and Japanese pages are declared as input languages
   - Suggests a short title, a one-sentence description and up to 3 tags. Gets my 80 most used tags so it reuses them
   - AI description is used unless I've edited the description; the page's own is one click away ("Page:")
-  - AI tags show as ✨ chips. They only fill the tags field when the rules found nothing
+  - AI tags not already shown go in the AI row (up to 3, with number keys). A Page or Recent chip the AI also suggested gets a small ✨ in its corner. AI tags only fill the tags field when the rules found nothing and I haven't edited the tags
   - AI title (shortened like any title) replaces a title that had to be cut, unless I've edited it
   - "Download AI model" link shows if the model isn't on the machine yet
   - Runs in the background service worker, so it keeps going if the popup closes (switching tabs, clicking away). Status says "AI… (safe to close)"
+  - My edits (typed or clicked tags, my own title or description) are kept for the tab until I copy or the tab goes to another page, so reopening the popup after the AI finished doesn't lose them (`src/lib/draft.ts`)
   - Icon badge for the tab: `…` working, blue `AI` ready, `!` failed. Reopen the popup and the result is there, no second model call
   - If I've switched to another tab, the page title gets `✨` (ready) or `⚠️` (failed) in front, so it shows in the tab strip. Goes when I go back to the tab or open Cairn, or the page changes. Stays on if the site rewrites its title. Not on pages Cairn can't script (`chrome://`)
   - Result and badge clear when the tab goes to a new page (also for in-page navigation, like YouTube's next video). A result that finishes after the tab moved on is dropped

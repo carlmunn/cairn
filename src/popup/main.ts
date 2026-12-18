@@ -27,7 +27,6 @@ import {
   saveSettings,
 } from '@/lib/storage'
 import {
-  MAX_SUGGESTIONS,
   MAX_TAGS,
   WORKFLOW_TAGS,
   autoTags,
@@ -48,6 +47,12 @@ import { MAX_TITLE, fullTitle, shortenTitle } from '@/lib/title'
 const CLOSE_DELAY_MS = 350
 const SLOW_AI_MS = 8_000
 
+// Chips per row. Page + AI chips share the number keys 1–9
+//
+const PAGE_CHIPS = 6
+const AI_CHIPS = 3
+const RECENT_CHIPS = 8
+
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id)
   if (!el) throw new Error(`Missing #${id}`)
@@ -62,9 +67,13 @@ const ui = {
   titleHintButton: byId<HTMLButtonElement>('titleHintButton'),
   tags: byId<HTMLInputElement>('tags'),
   completions: byId<HTMLDivElement>('completions'),
+  pageRow: byId<HTMLDivElement>('pageRow'),
   suggestions: byId<HTMLDivElement>('suggestions'),
-  workflow: byId<HTMLDivElement>('workflow'),
+  aiRow: byId<HTMLDivElement>('aiRow'),
+  aiChips: byId<HTMLDivElement>('aiChips'),
+  recentRow: byId<HTMLDivElement>('recentRow'),
   recent: byId<HTMLDivElement>('recent'),
+  workflow: byId<HTMLDivElement>('workflow'),
   description: byId<HTMLTextAreaElement>('description'),
   descriptionHint: byId<HTMLDivElement>('descriptionHint'),
   descriptionHintLabel: byId<HTMLSpanElement>('descriptionHintLabel'),
@@ -94,6 +103,12 @@ interface State {
   aiTags: string[]
   recentTags: string[]
   completions: string[]
+  // The AI row: hidden (AI off or not available), held open while it works, then filled
+  //
+  aiPhase: 'hidden' | 'running' | 'done' | 'failed'
+  // Chips with a number key, in order: key 1 is numbered[0]
+  //
+  numbered: string[]
   titleEdited: boolean
   descriptionEdited: boolean
   tagsEdited: boolean
@@ -233,37 +248,98 @@ function acceptCompletion(tag: string): void {
 // --- Rendering ---------------------------------------------------------------
 //
 
-function chip(tag: string, options: { pressed?: boolean; ai?: boolean; shortcut?: string; onClick: () => void }): HTMLButtonElement {
+interface ChipOptions {
+  pressed?: boolean
+  // The AI suggested this one too: ✨ in the corner (drawn outside the chip, so it
+  // doesn't change the chip's width and push others to the next line)
+  //
+  agrees?: boolean
+  key?: string
+  shortcut?: string
+  onClick: () => void
+}
+
+function chip(tag: string, options: ChipOptions): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = options.ai ? 'chip ai' : 'chip'
-  button.textContent = `#${normalizeTag(tag)}`
+  button.className = options.agrees ? 'chip agrees' : 'chip'
+  if (options.key) {
+    const key = document.createElement('span')
+    key.className = 'key'
+    key.textContent = options.key
+    button.append(key)
+  }
+  button.append(`#${normalizeTag(tag)}`)
   if (options.pressed !== undefined) button.setAttribute('aria-pressed', String(options.pressed))
-  if (options.shortcut) button.title = options.shortcut
-  // Keep focus in the tags field when clicking a completion
+  const titles = [options.shortcut ?? (options.key ? `Key ${options.key}` : ''), options.agrees ? 'AI suggested this too' : '']
+  button.title = titles.filter(Boolean).join(' · ')
+  // Keep focus where it is (the tags field, or Copy so Enter still copies)
   //
   button.addEventListener('mousedown', (event) => event.preventDefault())
   button.addEventListener('click', options.onClick)
   return button
 }
 
-// Suggestions: tag from the selection, AI tags, then the rule candidates that didn't make the top 3
+// The AI row while there are no new chips to show in it
+//
+function aiNote(text: string): HTMLSpanElement {
+  const note = document.createElement('span')
+  note.className = 'row-note'
+  note.textContent = text
+  return note
+}
+
+// Rows: Page (selection + rule tags), AI (only tags not already shown), Recent, Flag.
+// Page and Recent are fixed when the popup opens, so the AI finishing only fills its
+// own row and puts ✨ on chips it agrees with: nothing moves
 //
 function renderChips(): void {
   if (!state) return
 
   const aiKeys = new Set(state.aiTags.map(tagKey))
   const fromSelection = state.selectedTag && ui.selectionTag.checked ? [state.selectedTag] : []
-  const suggestions = uniqueTags([...fromSelection, ...state.aiTags, ...state.ruleSuggestions]).slice(0, MAX_SUGGESTIONS)
-  const shown = new Set(suggestions.map(tagKey))
-  const recent = recentTags().filter((tag) => !shown.has(tagKey(tag)))
+  const page = uniqueTags([...fromSelection, ...state.ruleSuggestions]).slice(0, PAGE_CHIPS)
+  const pageKeys = new Set(page.map(tagKey))
+  const recent = recentTags()
+    .filter((tag) => !pageKeys.has(tagKey(tag)))
+    .slice(0, RECENT_CHIPS)
+  const shown = new Set([...pageKeys, ...recent.map(tagKey)])
+  const aiNew = state.aiTags.filter((tag) => !shown.has(tagKey(tag))).slice(0, AI_CHIPS)
+  state.numbered = [...page, ...aiNew]
+  const numberKey = (tag: string): string | undefined => {
+    const index = state?.numbered.indexOf(tag) ?? -1
+    return index >= 0 && index < 9 ? String(index + 1) : undefined
+  }
 
   ui.completions.replaceChildren(
     ...state.completions.map((tag) => chip(tag, { onClick: () => acceptCompletion(tag) })),
   )
+
+  ui.pageRow.hidden = page.length === 0
   ui.suggestions.replaceChildren(
-    ...suggestions.map((tag) =>
-      chip(tag, { pressed: hasTag(tag), ai: aiKeys.has(tagKey(tag)), onClick: () => toggleTag(tag) }),
+    ...page.map((tag) =>
+      chip(tag, { pressed: hasTag(tag), agrees: aiKeys.has(tagKey(tag)), key: numberKey(tag), onClick: () => toggleTag(tag) }),
+    ),
+  )
+
+  ui.aiRow.hidden = state.aiPhase === 'hidden'
+  if (state.aiPhase === 'running') ui.aiChips.replaceChildren(aiNote('thinking…'))
+  else if (state.aiPhase === 'failed') ui.aiChips.replaceChildren(aiNote('failed, see the status above'))
+  else if (aiNew.length > 0) {
+    ui.aiChips.replaceChildren(
+      ...aiNew.map((tag) => chip(tag, { pressed: hasTag(tag), key: numberKey(tag), onClick: () => toggleTag(tag) })),
+    )
+  } else ui.aiChips.replaceChildren(aiNote(state.aiTags.length ? 'nothing new, ✨ marks the ones it agrees with' : 'no tags'))
+
+  ui.recentRow.hidden = recent.length === 0
+  ui.recent.replaceChildren(
+    ...recent.map((tag, i) =>
+      chip(tag, {
+        pressed: hasTag(tag),
+        agrees: aiKeys.has(tagKey(tag)),
+        shortcut: i === 0 ? 'Alt+R adds the next recent tag' : undefined,
+        onClick: () => toggleTag(tag),
+      }),
     ),
   )
   ui.workflow.replaceChildren(
@@ -271,9 +347,12 @@ function renderChips(): void {
       chip(tag, { pressed: hasTag(tag), shortcut: `Alt+${i + 1}`, onClick: () => toggleTag(tag) }),
     ),
   )
-  ui.recent.replaceChildren(
-    ...recent.map((tag) => chip(tag, { pressed: hasTag(tag), shortcut: 'Alt+R adds the next one', onClick: () => toggleTag(tag) })),
-  )
+}
+
+function setAiPhase(phase: State['aiPhase']): void {
+  if (!state) return
+  state.aiPhase = phase
+  renderChips()
 }
 
 function render(): void {
@@ -428,6 +507,7 @@ function applySuggestion(suggestion: AiSuggestion, where: string): void {
   applyAiTitle(suggestion.title)
   applyAiDescription(suggestion.description)
   applyAiTags(suggestion.tags)
+  if (state) state.aiPhase = 'done'
   render()
   setStatus('AI ✓', 'ok')
 }
@@ -438,6 +518,7 @@ function showAiError(reason: string): void {
   const short = reason.replace(/^(?:Error|DOMException):\s*/, '').replace(/^(\w+Error):.*/, '$1')
   setStatus(`AI failed: ${short.length > 40 ? `${short.slice(0, 39)}…` : short}`, 'warn')
   logError('AI failed:', reason)
+  setAiPhase('failed')
 }
 
 // Resolves when the background finishes the job for this tab (it writes to storage.session).
@@ -473,7 +554,10 @@ async function backgroundStatus(lang: string): Promise<AiStatus> {
 
 function finishJob(job: AiJob): void {
   job.log?.forEach((line) => log(line.level, `[background] ${line.message}`))
-  if (!ui.aiEnabled.checked) return setStatus('')
+  if (!ui.aiEnabled.checked) {
+    setAiPhase('hidden')
+    return setStatus('')
+  }
   if (job.status === 'done' && job.suggestion) return applySuggestion(job.suggestion, 'background')
   showAiError(job.error ?? 'Unknown error')
 }
@@ -500,6 +584,7 @@ async function runAiOnce(): Promise<void> {
     const earlier = tabId === undefined ? undefined : reusableJob(await getJob(tabId), url, Date.now())
     if (tabId !== undefined && earlier) {
       logInfo(`AI job from earlier: ${earlier.status}`)
+      setAiPhase('running')
       setAiBusy(earlier.status === 'running' ? 'AI… (running in background)' : 'AI…')
       return finishJob(earlier.status === 'running' ? await waitForJob(tabId, earlier) : earlier)
     }
@@ -510,6 +595,7 @@ async function runAiOnce(): Promise<void> {
 
     if (tabId !== undefined && inBackground === 'available') return await runInBackground(tabId)
     if (inPopup === 'available') return await runInPopup()
+    setAiPhase('hidden')
     if (inPopup === 'downloadable') return setStatus('AI model not downloaded')
     if (inPopup === 'downloading') return setStatus('AI model downloading…')
     setStatus('AI not available here')
@@ -535,6 +621,7 @@ async function forgetOtherPage(tabId: number, url: string): Promise<void> {
 async function runInBackground(tabId: number): Promise<void> {
   if (!state) return
 
+  setAiPhase('running')
   setAiBusy('AI… (safe to close)')
   const request: AiJobRequest = {
     type: 'cairn:ai',
@@ -550,6 +637,7 @@ async function runInBackground(tabId: number): Promise<void> {
 async function runInPopup(): Promise<void> {
   if (!state) return
 
+  setAiPhase('running')
   setAiBusy('AI…')
   logWarn('Running AI in the popup: it stops if the popup closes')
   applySuggestion(await suggestWithAi(state.page, state.fullTitle, mostUsed(state.known)), 'popup')
@@ -573,9 +661,13 @@ async function onDownloadClick(): Promise<void> {
 //
 // Enter copies (Shift+Enter: new line in the description, Cmd/Ctrl+Enter copies from there)
 // Tab in the tags field takes the first matching tag
+// 1–9 (not while typing in a field) toggle the numbered Page and AI chips
 // Alt+1/2/3 toggle the workflow tags, Alt+R adds the most recent tag
 // Esc closes
 //
+
+const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'text')
 
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') return window.close()
@@ -585,6 +677,14 @@ function onKeyDown(event: KeyboardEvent): void {
   if (workflowTag) {
     event.preventDefault()
     return toggleTag(workflowTag)
+  }
+
+  const numberKey = /^Digit([1-9])$/.exec(event.code)?.[1]
+  const numbered = numberKey && !event.altKey && !event.metaKey && !event.ctrlKey && !isTyping(event.target)
+  const numberedTag = numbered ? state?.numbered[Number(numberKey) - 1] : undefined
+  if (numberedTag) {
+    event.preventDefault()
+    return toggleTag(numberedTag)
   }
 
   // event.code: Alt+R types ® on a Mac
@@ -689,6 +789,7 @@ function bindEvents(): void {
   ui.aiEnabled.addEventListener('change', () => {
     void saveSettings({ aiEnabled: ui.aiEnabled.checked })
     if (ui.aiEnabled.checked) void runAi()
+    else setAiPhase('hidden')
   })
   ui.download.addEventListener('click', () => void onDownloadClick())
   ui.copy.addEventListener('click', () => void copy())
@@ -751,6 +852,8 @@ async function start(): Promise<void> {
     aiTags: [],
     recentTags: recent,
     completions: [],
+    aiPhase: 'hidden',
+    numbered: [],
     titleEdited: false,
     descriptionEdited: false,
     tagsEdited: false,
